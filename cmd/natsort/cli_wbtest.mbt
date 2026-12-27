@@ -490,3 +490,161 @@ test "cli: --reverse rejected for compare and key; value and duplicate errors" {
   }
   assert_true(mentions)
 }
+
+///|
+test "cli: --item repeats one verbatim item per occurrence" {
+  let r = capture([
+    "natsort", "sort", "--item", "file10", "--item", "file2", "--item", "file1",
+  ])
+  assert_eq(r.code, 0)
+  assert_eq(r.errs.length(), 0)
+  assert_eq(r.outs, ["file1", "file2", "file10"])
+  // --item=value 形式同样可重复，选项顺序无关
+  let r2 = capture([
+    "natsort", "sort", "--item=file10", "--reverse", "--item=file2", "--item=file1",
+  ])
+  assert_eq(r2.code, 0)
+  assert_eq(r2.outs, ["file10", "file2", "file1"])
+  // 值里的逗号不切分：每项原样保留
+  let r3 = capture(["natsort", "sort", "--item", "x,y", "--item", "x"])
+  assert_eq(r3.code, 0)
+  assert_eq(r3.outs, ["x", "x,y"])
+  let r4 = capture(["natsort", "compare", "--item", "a,b", "--item", "a"])
+  assert_eq(r4.code, 0)
+  assert_eq(r4.outs, ["1"])
+  let r5 = capture(["natsort", "compare", "--item", "a", "--item", "a,b"])
+  assert_eq(r5.outs, ["-1"])
+  let r6 = capture([
+    "natsort", "compare", "--item", "Doe, John", "--item", "Doe, John",
+  ])
+  assert_eq(r6.outs, ["0"])
+}
+
+///|
+test "cli: --item empty, newline, and literal --value forms" {
+  let r = capture(["natsort", "sort", "--item", "", "--item", "a"])
+  assert_eq(r.code, 0)
+  assert_eq(r.outs, ["", "a"])
+  let r2 = capture(["natsort", "sort", "--item=", "--item=a"])
+  assert_eq(r2.code, 0)
+  assert_eq(r2.outs, ["", "a"])
+  // 值里的换行不切分：仍是一个 item
+  let r3 = capture(["natsort", "sort", "--item", "a\nb", "--item", "a"])
+  assert_eq(r3.code, 0)
+  assert_eq(r3.outs, ["a", "a\nb"])
+  // --item=--x 传字面量 --x
+  let r4 = capture(["natsort", "sort", "--item=--x", "--item", "a"])
+  assert_eq(r4.code, 0)
+  assert_eq(r4.outs, ["--x", "a"])
+  let r5 = capture(["natsort", "key", "--item=--x"])
+  assert_eq(r5.code, 0)
+  assert_eq(r5.outs, ["#0: Text(\"--x\")"])
+}
+
+///|
+test "cli: --item input source is mutually exclusive with --items and --file" {
+  let r = capture(["natsort", "sort", "--item", "a", "--items", "b"])
+  assert_eq(r.code, 2)
+  assert_true(r.errs[0].contains("mutually exclusive"))
+  let r2 = capture(["natsort", "sort", "--item", "a", "--file", "x.txt"])
+  assert_eq(r2.code, 2)
+  assert_true(r2.errs[0].contains("mutually exclusive"))
+  // 一种来源都没给仍然报 requires --items，并提到 --item / --file
+  let r3 = capture(["natsort", "sort"])
+  assert_eq(r3.code, 2)
+  assert_true(r3.errs[0].contains("requires --items"))
+  assert_true(r3.errs[0].contains("--item"))
+  assert_true(r3.errs[0].contains("--file"))
+}
+
+///|
+test "cli: --item missing values are usage errors" {
+  let r = capture(["natsort", "sort", "--item"])
+  assert_eq(r.code, 2)
+  assert_true(r.errs[0].contains("--item requires a value"))
+  let r2 = capture(["natsort", "sort", "--item", "--decimal"])
+  assert_eq(r2.code, 2)
+  assert_true(r2.errs[0].contains("--item requires a value"))
+  let r3 = capture(["natsort", "sort", "--item", "a", "--item"])
+  assert_eq(r3.code, 2)
+  assert_true(r3.errs[0].contains("--item requires a value"))
+  // 前一次缺值不会被后面的 --item 掩盖
+  let r4 = capture(["natsort", "sort", "--item", "--item", "a"])
+  assert_eq(r4.code, 2)
+  assert_true(r4.errs[0].contains("--item requires a value"))
+  let r5 = capture(["natsort", "sort", "--item", "--bogus"])
+  assert_eq(r5.code, 2)
+  assert_true(r5.errs[0].contains("--item requires a value"))
+}
+
+///|
+test "cli: --item works for compare, unique, check, key and other options" {
+  let r = capture(["natsort", "compare", "--item", "file2", "--item", "file10"])
+  assert_eq(r.code, 0)
+  assert_eq(r.outs, ["-1"])
+  let r2 = capture([
+    "natsort", "compare", "--item", "a", "--item", "b", "--item", "c",
+  ])
+  assert_eq(r2.code, 2)
+  assert_true(r2.errs[0].contains("needs exactly 2 items"))
+  let r3 = capture([
+    "natsort", "unique", "--item", "a1", "--item", "a01", "--item", "a1", "--item",
+    "a2",
+  ])
+  assert_eq(r3.code, 0)
+  assert_eq(r3.outs, ["a01", "a1", "a2"])
+  let r4 = capture([
+    "natsort", "check", "--item", "file1", "--item", "file2", "--item", "file10",
+  ])
+  assert_eq(r4.code, 0)
+  assert_eq(r4.outs, ["sorted"])
+  let r5 = capture(["natsort", "check", "--item", "file10", "--item", "file2"])
+  assert_eq(r5.code, 1)
+  assert_eq(r5.outs, ["not sorted"])
+  let r6 = capture([
+    "natsort", "check", "--item", "file10", "--item", "file2", "--reverse",
+  ])
+  assert_eq(r6.code, 0)
+  assert_eq(r6.outs, ["sorted"])
+  let r7 = capture(["natsort", "key", "--item", "img12.png"])
+  assert_eq(r7.code, 0)
+  assert_eq(r7.outs, ["#0: Text(\"img\") Number(\"12\") Text(\".png\")"])
+  let r8 = capture(["natsort", "key", "--item", "a,b", "--item", ""])
+  assert_eq(r8.outs, ["#0: Text(\"a,b\")", "#1: (empty)"])
+  let r9 = capture([
+    "natsort", "sort", "--item", "b", "--item", "A", "--ignore-case",
+  ])
+  assert_eq(r9.outs, ["A", "b"])
+}
+
+///|
+test "cli: --item does not relax duplicate, unknown, or flag-value errors" {
+  let r = capture(["natsort", "sort", "--item", "a", "--reverse", "--reverse"])
+  assert_eq(r.code, 2)
+  assert_true(r.errs[0].contains("more than once"))
+  let r2 = capture([
+    "natsort", "sort", "--item", "a", "--items", "x", "--items", "y",
+  ])
+  assert_eq(r2.code, 2)
+  assert_true(r2.errs[0].contains("--items was given more than once"))
+  let r3 = capture([
+    "natsort", "sort", "--item", "a", "--file", "a", "--file", "b",
+  ])
+  assert_eq(r3.code, 2)
+  assert_true(r3.errs[0].contains("--file was given more than once"))
+  let r4 = capture(["natsort", "sort", "--item", "a", "--ignore-case=true"])
+  assert_eq(r4.code, 2)
+  assert_true(r4.errs[0].contains("does not take a value"))
+  let r5 = capture(["natsort", "sort", "--item", "a", "--bogus"])
+  assert_eq(r5.code, 2)
+  assert_true(r5.errs[0].contains("unknown option '--bogus'"))
+  // 用法文本提到 --item 与「可重复」
+  let h = capture(["natsort", "help"])
+  let mut mentions = false
+  for line in h.outs {
+    if line.contains("--item <value>") {
+      mentions = true
+    }
+  }
+  assert_true(mentions)
+}

@@ -28,6 +28,7 @@ pub struct Args {
   valued : Map[String, Bool]
   order : Array[String]
   positional : Array[String]
+  item_values : Array[String]
 }
 
 pub enum CliError {
