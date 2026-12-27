@@ -161,9 +161,9 @@ natsort help | --help | -h
 
 - `--items <a,b,c>`：按 `,` 切分，保留空 token（`--items ""` 是 1 个空字符串项，`--items "b,a,"` 是 `["b","a",""]`）。项内含逗号时用 `--item` 或 `--file`。
 - `--item <value>`：**可重复**的值选项（整个 CLI 里唯一允许重复出现的选项）：每一次出现恰好贡献一个 item，原样使用（不按逗号或换行切分；`--item ""` 是一个空字符串项）。`--item value` 与 `--item=value` 等价；`--item=--x` 传入字面量 `--x`，`--item --x` 按「下一个 token 以 `--` 开头视为缺少值」处理；任何一次出现缺少值都是用法错误（退出 2，`option --item requires a value`）。例：`sort --item "Doe, John" --item "Doe, Jane"` 输出 `Doe, Jane`、`Doe, John`。`compare` 用 `--item` 时仍要求恰好 2 项。
-- `--file <path>`：UTF-8 文本，每行一项：`\n` 分行，每行去掉一个行尾 `\r`（LF / CRLF 都接受）；末尾换行不产生额外空项；中间空行是合法的空字符串项；空文件是 0 项；开头的一个 UTF-8 BOM（U+FEFF）被忽略。严格 UTF-8 解码：非法字节是数据错误，不做 lossy 替换。
+- `--file <path>`：UTF-8 文本，每行一项：`\n` 分行，每行去掉一个行尾 `\r`（LF / CRLF 都接受）；末尾换行不产生额外空项；中间空行是合法的空字符串项；空文件是 0 项；开头的一个 UTF-8 BOM（U+FEFF）被忽略。严格 UTF-8 解码：非法字节是数据错误，不做 lossy 替换。加 `--nul` 时改为按 NUL（`U+0000`）切分且每个字段原样使用（不剥 `\r`、不剥 BOM），见选项 `--nul`。
 
-**选项**（`compare` / `sort` / `unique` / `check` 接受 `--ignore-case` / `--decimal` / `--path` / `--leading-zeros`；`sort` / `unique` / `check` 另外接受 `--reverse`；`key` 只接受 `--decimal`）
+**选项**（`compare` / `sort` / `unique` / `check` 接受 `--ignore-case` / `--decimal` / `--path` / `--leading-zeros`；`sort` / `unique` / `check` 另外接受 `--reverse`；五个子命令都接受仅用于 `--file` 的 `--nul`；`key` 只接受 `--decimal` 与 `--nul`）
 
 - `--ignore-case`：`Options.ignore_case = true`。
 - `--decimal`：`Options.decimal = true`。
@@ -174,11 +174,16 @@ natsort help | --help | -h
   - `unique --reverse`：等价类与保留的代表元素和不加 `--reverse` 时完全相同（每类保留输入中最先出现者），只是等价类按降序输出。例：`unique --items a1,a01,a1,a2 --leading-zeros equal --reverse` → `a2`、`a1`。
   - `check --reverse`：当且仅当每个相邻对都满足 `compare(items[i-1], items[i]) >= 0` 时打印 `sorted` 并退出 0，否则打印 `not sorted` 并退出 1；空输入与单项视为已排序。例：`check --items file10,file2,file1 --reverse` → `sorted`（0）；`check --items file1,file2 --reverse` → `not sorted`（1）。
   - `compare` / `key` 不接受 `--reverse`（未知选项，退出 2）。
+- `--nul`（仅与 `--file` 同用；`compare` / `sort` / `unique` / `check` / `key` 五个子命令都接受）：把严格解码后的 UTF-8 文本按 NUL 字符（`U+0000`）切分，每个字段原样成为一项。
+  - `a\0b\0c` → `a`、`b`、`c`；末尾的 NUL 不产生额外空项（`a\0` → 1 项）；空文件 → 0 项；`\0` → 1 个空字符串项；中间连续 NUL 产生空字符串项（`a\0\0b` → `a`、`""`、`b`）。
+  - 字段里的 `\n`、`\r` 与开头的 U+FEFF（BOM）都原样保留：不做 `\r` 剥离，也不剥离 BOM。
+  - 解码仍严格：非法 UTF-8 或读不到文件是数据错误（退出 1）。无 `--nul` 时 `--file` 行为完全不变。
+  - 与 `--items` 或 `--item` 同用、或没有任何输入来源（如 `sort --nul`）是用法错误（退出 2，`option --nul can only be used with --file`）；`--nul=true` 是「开关不接受值」（退出 2）；重复 `--nul` 是重复选项错误（退出 2）。
 
 **语法与错误**
 
-- `--key value` 与 `--key=value` 等价；布尔开关（`--ignore-case` / `--decimal` / `--path` / `--reverse`）不带值（`--ignore-case=true`、`--reverse=true` 是用法错误）。
-- 未知选项、重复选项（`--item` 除外，它是唯一允许重复的选项）、位置参数（含 `--`）、缺失值（含任一 `--item` 缺值）、空 `--file` 路径、非法 `--leading-zeros` 值、输入来源同时给两种及以上 → 用法错误（退出码 2）。
+- `--key value` 与 `--key=value` 等价；布尔开关（`--ignore-case` / `--decimal` / `--path` / `--reverse` / `--nul`）不带值（`--ignore-case=true`、`--reverse=true`、`--nul=true` 是用法错误）。
+- 未知选项、重复选项（`--item` 除外，它是唯一允许重复的选项）、位置参数（含 `--`）、缺失值（含任一 `--item` 缺值）、空 `--file` 路径、非法 `--leading-zeros` 值、输入来源同时给两种及以上、`--nul` 未与 `--file` 同用 → 用法错误（退出码 2）。
 - 无法读取 `--file` 或文件不是合法 UTF-8 → 数据错误（退出码 1）。
 - `compare` 要求恰好 2 项，否则用法错误（退出码 2）。
 - 没有任何参数调用 `natsort`：把完整用法文本打印到 stderr 并退出 2。这属于用法错误，但首行是用法标题 `natsort — natural (human-friendly) string ordering`，没有 `natsort: …` 前缀，也没有 `run 'natsort help' for usage` 行。

@@ -39,6 +39,7 @@
 | 预编译比较键 | `NaturalKey` 一次切词、反复比较 |
 | 降序 `--reverse`（CLI） | `sort --reverse` 稳定降序（等价类降序、类内保持输入顺序）；`unique --reverse` 代表元素不变、类按降序；`check --reverse` 校验非递增 |
 | 可重复 `--item`（CLI） | 每次出现原样贡献一个 item（不按逗号 / 换行切分，`--item ""` 是一个空串项）；与 `--items` / `--file` 三选一 |
+| NUL 分隔输入 `--nul`（CLI） | 仅与 `--file` 同用：按 NUL（`U+0000`）切分，每个字段原样使用（不剥 `\r` / BOM，字段内换行保留），适合 `find -print0` 这类输入；与 `--items` / `--item` 同用是用法错误 |
 | CLI | `compare` / `sort` / `unique` / `check` / `key` / `help` |
 
 ## 默认比较规则
@@ -117,6 +118,10 @@ file10
 file2
 file1
 
+$ printf 'photo10.jpg\0photo2.jpg\0' > photos.nul && moon run cmd/natsort -- sort --file photos.nul --nul
+photo2.jpg
+photo10.jpg
+
 $ moon run cmd/natsort -- check --file examples/names.txt
 not sorted
 $ echo $?
@@ -150,17 +155,17 @@ $ moon run cmd/natsort -- key --items "img12.png,v1.10" --decimal
   `selfcheck` 用种子 20261227 随机生成 2000 对比较、200 组排序、400 组传递性三元组，两条路径必须一致。
 - **黄金向量** [`src/golden_test.mbt`](src/golden_test.mbt)（由 `scripts/gen_golden.py` 生成，勿手改）：**234 条断言** = 词法 62（整数 32 + 小数 30）+ 比较 135（默认 65 + 选项 70）+ 排序 30 + 去重 7。每条期望值由 oracle 路径 A 给出，生成时用路径 B 复核。
 - **确定性随机差分** [`src/fuzz_test.mbt`](src/fuzz_test.mbt)（由 `scripts/gen_fuzz.py` 生成，种子 20261227）：**260 条断言** = 词法 40 + 比较 160 + 排序 40 + 去重 20，覆盖随机选项组合（大小写 / 小数 / 路径 / 三种前导零）。
-- **手写测试**：词法 5、比较 11、排序 7、`sort_by` 11（基本顺序、稳定性、各选项透传与组合、空 / 单元素、`key` 每元素只调用一次、不修改输入、与 `sort` 跨选项矩阵一致）、属性测试 7（全序公理：反身、反对称、传递；归并排序与稳定插入排序一致；排列、幂等、稳定性、去重等价类；词法无损与交替）、CLI 34。
+- **手写测试**：词法 5、比较 11、排序 7、`sort_by` 11（基本顺序、稳定性、各选项透传与组合、空 / 单元素、`key` 每元素只调用一次、不修改输入、与 `sort` 跨选项矩阵一致）、属性测试 7（全序公理：反身、反对称、传递；归并排序与稳定插入排序一致；排列、幂等、稳定性、去重等价类；词法无损与交替）、CLI 42。
 
-合计 **90 个测试**，`wasm` / `wasm-gc` / `js` 三个后端全部通过：
+合计 **98 个测试**，`wasm` / `wasm-gc` / `js` 三个后端全部通过：
 
 ```text
 $ moon test --release
-Total tests: 90, passed: 90, failed: 0
+Total tests: 98, passed: 98, failed: 0
 $ moon test --release --target wasm-gc
-Total tests: 90, passed: 90, failed: 0
+Total tests: 98, passed: 98, failed: 0
 $ moon test --release --target js
-Total tests: 90, passed: 90, failed: 0
+Total tests: 98, passed: 98, failed: 0
 ```
 
 ## 目录
@@ -177,7 +182,7 @@ src/                 库（只依赖 core，moon.pkg 无 import）
 cmd/natsort/         CLI（executable）
   main.mbt           入口：argv、退出码
   cli.mbt            纯逻辑：参数解析 / 输入读取 / 命令执行
-  cli_wbtest.mbt     CLI 测试（34 个）
+  cli_wbtest.mbt     CLI 测试（42 个）
 scripts/
   oracle.py          独立 Python 参考实现 + selfcheck
   gen_golden.py      黄金向量生成器

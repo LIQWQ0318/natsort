@@ -648,3 +648,180 @@ test "cli: --item does not relax duplicate, unknown, or flag-value errors" {
   }
   assert_true(mentions)
 }
+
+///|
+test "cli: --nul split_nul pure helper" {
+  let none : Array[String] = []
+  assert_eq(split_nul(""), none)
+  assert_eq(split_nul("\u{0}"), [""])
+  assert_eq(split_nul("a\u{0}"), ["a"])
+  assert_eq(split_nul("a\u{0}b"), ["a", "b"])
+  assert_eq(split_nul("a\u{0}b\u{0}c"), ["a", "b", "c"])
+  assert_eq(split_nul("a\u{0}b\u{0}c\u{0}"), ["a", "b", "c"])
+  assert_eq(split_nul("a\u{0}\u{0}b"), ["a", "", "b"])
+  // 字段里的换行 / 回车 / BOM 原样保留：不剥 \r、不剥 BOM、不按 \n 切分
+  assert_eq(split_nul("a\r\nb\u{0}c\rd\u{0}"), ["a\r\nb", "c\rd"])
+  assert_eq(split_nul("\u{FEFF}a\u{0}b"), ["\u{FEFF}a", "b"])
+  assert_eq(split_nul("a\nb"), ["a\nb"])
+}
+
+///|
+test "cli: --nul sort --file splits on NUL with verbatim fields" {
+  let p = write_tmp("nul_sort.txt", "file10\nx\u{0}file2\u{0}file1\r\u{0}")
+  let r = capture(["natsort", "sort", "--file", p, "--nul"])
+  assert_eq(r.code, 0)
+  assert_eq(r.errs.length(), 0)
+  // file10\nx 是一个 item（\n 不切分）；file1\r 的 \r 原样保留；末尾 NUL 不产生空项
+  assert_eq(r.outs, ["file1\r", "file2", "file10\nx"])
+  // --nul 与 --reverse / --ignore-case 组合，选项顺序无关
+  let r2 = capture(["natsort", "sort", "--nul", "--file", p, "--reverse"])
+  assert_eq(r2.code, 0)
+  assert_eq(r2.outs, ["file10\nx", "file2", "file1\r"])
+  let p2 = write_tmp("nul_ic.txt", "B\u{0}a\u{0}")
+  let r3 = capture(["natsort", "sort", "--file", p2, "--nul", "--ignore-case"])
+  assert_eq(r3.code, 0)
+  assert_eq(r3.outs, ["a", "B"])
+}
+
+///|
+test "cli: --nul --file empty, single NUL, empty fields and BOM kept verbatim" {
+  let p1 = write_tmp("nul_empty.txt", "")
+  let r1 = capture(["natsort", "sort", "--file", p1, "--nul"])
+  assert_eq(r1.code, 0)
+  assert_eq(r1.outs.length(), 0)
+  let p2 = write_tmp("nul_only.txt", "\u{0}")
+  let r2 = capture(["natsort", "sort", "--file", p2, "--nul"])
+  assert_eq(r2.code, 0)
+  assert_eq(r2.outs, [""])
+  let p3 = write_tmp("nul_trailing.txt", "b\u{0}a\u{0}")
+  let r3 = capture(["natsort", "sort", "--file", p3, "--nul"])
+  assert_eq(r3.code, 0)
+  assert_eq(r3.outs, ["a", "b"])
+  let p4 = write_tmp("nul_interior.txt", "b\u{0}\u{0}a")
+  let r4 = capture(["natsort", "sort", "--file", p4, "--nul"])
+  assert_eq(r4.code, 0)
+  assert_eq(r4.outs, ["", "a", "b"])
+  // 开头 BOM 不剥离：U+FEFF 是首项的一部分，排在 ASCII 文本之后
+  let p5 = write_tmp_bytes("nul_bom.txt", b"\xef\xbb\xbfb\x00a\x00")
+  let r5 = capture(["natsort", "sort", "--file", p5, "--nul"])
+  assert_eq(r5.code, 0)
+  assert_eq(r5.outs, ["a", "\u{FEFF}b"])
+}
+
+///|
+test "cli: --nul --file missing or invalid UTF-8 is a data error" {
+  let r = capture([
+    "natsort", "sort", "--file", "_build/natsort_cli_test/nul_missing.txt", "--nul",
+  ])
+  assert_eq(r.code, 1)
+  assert_true(r.errs[0].contains("cannot read file"))
+  let p = write_tmp_bytes("nul_invalid_utf8.bin", b"a\x00\xff\xfe\x00")
+  let r2 = capture(["natsort", "sort", "--file", p, "--nul"])
+  assert_eq(r2.code, 1)
+  assert_true(r2.errs[0].contains("not valid UTF-8"))
+  let r3 = capture(["natsort", "key", "--file", p, "--nul"])
+  assert_eq(r3.code, 1)
+  assert_true(r3.errs[0].contains("not valid UTF-8"))
+}
+
+///|
+test "cli: --nul can only be used with --file" {
+  let r = capture(["natsort", "sort", "--items", "a,b", "--nul"])
+  assert_eq(r.code, 2)
+  assert_eq(r.errs.length(), 2)
+  assert_true(r.errs[0].contains("option --nul can only be used with --file"))
+  let r2 = capture(["natsort", "sort", "--item", "a", "--nul"])
+  assert_eq(r2.code, 2)
+  assert_true(r2.errs[0].contains("can only be used with --file"))
+  let r3 = capture(["natsort", "sort", "--nul"])
+  assert_eq(r3.code, 2)
+  assert_true(r3.errs[0].contains("can only be used with --file"))
+  let r4 = capture(["natsort", "compare", "--items", "a,b", "--nul"])
+  assert_eq(r4.code, 2)
+  assert_true(r4.errs[0].contains("can only be used with --file"))
+  let r5 = capture(["natsort", "key", "--item", "a", "--nul"])
+  assert_eq(r5.code, 2)
+  assert_true(r5.errs[0].contains("can only be used with --file"))
+  let r6 = capture([
+    "natsort", "sort", "--file", "x.txt", "--items", "a", "--nul",
+  ])
+  assert_eq(r6.code, 2)
+  assert_true(r6.errs[0].contains("mutually exclusive"))
+  // 用法文本提到 --nul
+  let h = capture(["natsort", "help"])
+  let mut mentions = false
+  for line in h.outs {
+    if line.contains("--nul") {
+      mentions = true
+    }
+  }
+  assert_true(mentions)
+}
+
+///|
+test "cli: --nul rejects flag values and duplicates" {
+  let r = capture(["natsort", "sort", "--items", "a,b", "--nul=true"])
+  assert_eq(r.code, 2)
+  assert_true(r.errs[0].contains("does not take a value"))
+  let r2 = capture(["natsort", "key", "--file", "x.txt", "--nul="])
+  assert_eq(r2.code, 2)
+  assert_true(r2.errs[0].contains("does not take a value"))
+  let r3 = capture(["natsort", "sort", "--file", "x.txt", "--nul", "--nul"])
+  assert_eq(r3.code, 2)
+  assert_true(r3.errs[0].contains("--nul was given more than once"))
+  let r4 = capture(["natsort", "unique", "--file", "x.txt", "--nul", "--nul"])
+  assert_eq(r4.code, 2)
+  assert_true(r4.errs[0].contains("more than once"))
+}
+
+///|
+test "cli: --nul works for compare, unique, check, key" {
+  let p = write_tmp("nul_cmds.txt", "file2\u{0}file10\u{0}")
+  let r = capture(["natsort", "compare", "--file", p, "--nul"])
+  assert_eq(r.code, 0)
+  assert_eq(r.outs, ["-1"])
+  let r2 = capture(["natsort", "compare", "--nul", "--file", p])
+  assert_eq(r2.code, 0)
+  assert_eq(r2.outs, ["-1"])
+  let p3 = write_tmp("nul_three.txt", "a\u{0}b\u{0}c\u{0}")
+  let r3 = capture(["natsort", "compare", "--file", p3, "--nul"])
+  assert_eq(r3.code, 2)
+  assert_true(r3.errs[0].contains("needs exactly 2 items"))
+  let r4 = capture(["natsort", "check", "--file", p, "--nul"])
+  assert_eq(r4.code, 0)
+  assert_eq(r4.outs, ["sorted"])
+  let p2 = write_tmp("nul_unsorted.txt", "file10\u{0}file2\u{0}")
+  let r5 = capture(["natsort", "check", "--file", p2, "--nul"])
+  assert_eq(r5.code, 1)
+  assert_eq(r5.outs, ["not sorted"])
+  let r6 = capture(["natsort", "check", "--file", p2, "--nul", "--reverse"])
+  assert_eq(r6.code, 0)
+  assert_eq(r6.outs, ["sorted"])
+  let p4 = write_tmp("nul_dup.txt", "a1\u{0}a01\u{0}a1\u{0}a2\u{0}")
+  let r7 = capture(["natsort", "unique", "--file", p4, "--nul"])
+  assert_eq(r7.code, 0)
+  assert_eq(r7.outs, ["a01", "a1", "a2"])
+  let p5 = write_tmp("nul_key.txt", "img12.png\u{0}v1.10\u{0}")
+  let r8 = capture(["natsort", "key", "--file", p5, "--nul", "--decimal"])
+  assert_eq(r8.code, 0)
+  assert_eq(r8.errs.length(), 0)
+  assert_eq(r8.outs, [
+    "#0: Text(\"img\") Number(\"12\") Text(\".png\")", "#1: Text(\"v\") Decimal(\"1\", \"10\")",
+  ])
+  let p6 = write_tmp("nul_key_empty.txt", "\u{0}a\u{0}")
+  let r9 = capture(["natsort", "key", "--file", p6, "--nul"])
+  assert_eq(r9.code, 0)
+  assert_eq(r9.outs, ["#0: (empty)", "#1: Text(\"a\")"])
+}
+
+///|
+test "cli: without --nul a NUL-containing --file is still split into lines" {
+  let p = write_tmp("nul_no_flag.txt", "b\u{0}a\nc\u{0}d\u{0}\n")
+  let r = capture(["natsort", "sort", "--file", p])
+  assert_eq(r.code, 0)
+  assert_eq(r.outs, ["b\u{0}a", "c\u{0}d\u{0}"])
+  // 同一文件加 --nul 后按 NUL 切分：4 个字段（最后的 \n 是第 4 项）
+  let r2 = capture(["natsort", "sort", "--file", p, "--nul"])
+  assert_eq(r2.code, 0)
+  assert_eq(r2.outs, ["\n", "a\nc", "b", "d"])
+}

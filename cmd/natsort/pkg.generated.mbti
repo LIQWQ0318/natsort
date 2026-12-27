@@ -16,6 +16,8 @@ pub fn split_items(String) -> Array[String]
 
 pub fn split_lines(String) -> Array[String]
 
+pub fn split_nul(String) -> Array[String]
+
 pub fn usage_lines() -> Array[String]
 
 pub fn usage_text() -> String
