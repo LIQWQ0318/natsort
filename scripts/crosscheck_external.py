@@ -48,15 +48,23 @@ def check_python_natsort():
 
     # 1) default integer mode == our default options with LeadingZeros::Equal
     ok = total = 0
+    first_diff = None
     for _ in range(300):
         items = [alnum_item() for _ in range(8)]
         want = ns.natsorted(items)
         got = sort(items, Options(leading_zeros=EQUAL))
         total += 1
-        ok += 1 if got == want else 0
-        if got != want and ok == total:
-            print("  first mismatch:", items, "\n   natsort:", want, "\n   oracle :", got)
+        if got == want:
+            ok += 1
+        elif first_diff is None:
+            # Capture the first mismatch explicitly; a condition like
+            # `got != want and ok == total` can never hold (ok lags total once
+            # a mismatch occurs), so it would make the report unreachable.
+            first_diff = (items, want, got)
     print("default (alg=0) vs oracle leading-zeros=equal : %d/%d lists identical" % (ok, total))
+    if first_diff is not None:
+        items, want, got = first_diff
+        print("  first mismatch:", items, "\n   natsort:", want, "\n   oracle :", got)
 
     # 2) FLOAT == our decimal mode (simple d.d decimals, Equal tie)
     def decimal_item():
