@@ -9,7 +9,7 @@ src/
   options.mbt    Options、LeadingZeros
   token.mbt      Token、tokenize、path_components
   compare.mbt    NaturalKey、compare、natural_compare、equal
-  sort.mbt       sort、sort_in_place、sort_unique、is_sorted
+  sort.mbt       sort、sort_by、sort_in_place、sort_unique、is_sorted
 cmd/natsort/     CLI：compare / sort / unique / check / key / help
 scripts/
   oracle.py      独立 Python 参考实现（两条独立算法 + selfcheck）
@@ -63,10 +63,11 @@ token   ::= text | number | decimal           （text = 一段不含 ASCII 数�
 ## 5. 排序
 
 - `sort(items, options?)`：稳定排序（相等键保持输入顺序），返回新数组，不修改输入。
+- `sort_by(items, key, options?)`：对任意类型的元素按字符串键 `key(x)` 稳定排序（键相等的元素保持输入顺序），返回新数组，不修改输入；每个元素只调用一次 `key`、只编译一次 `NaturalKey`（比较时不再切词）；选项语义与 `sort` 完全相同。空数组与单元素是平凡情形。
 - `sort_in_place(items, options?)`：原地稳定排序，结果 == `sort`。
 - `sort_unique(items, options?)`：排序后相邻比较去重，保留每组最先出现者。
 - `is_sorted(items, options?)`：相邻 `compare <= 0`。
-- 实现：自底向上归并排序（`c <= 0` 取左半保证稳定），每个元素只编译一次 `NaturalKey`。
+- 实现：自底向上归并排序（`c <= 0` 取左半保证稳定），`sort` 与 `sort_by` 共用同一个归并核心（`sort` 就是恒等键的 `sort_by`），每个元素只编译一次 `NaturalKey`。
 
 ## 6. CLI（`cmd/natsort`）
 
@@ -89,7 +90,7 @@ token   ::= text | number | decimal           （text = 一段不含 ASCII 数�
 
 - `moon check`：0 error，0 warning。
 - `moon fmt --check`：通过。
-- `moon test --release`（wasm）、`--target wasm-gc`、`--target js`：**68 / 68**。
+- `moon test --release`（wasm）、`--target wasm-gc`、`--target js`：**79 / 79**。
 - `moon build` 三个目标（wasm / wasm-gc / js）通过。
 - 黄金向量 234 条断言、随机差分 260 条断言（种子 20261227）、手写 + 属性 + CLI 测试全部通过。
 - `python scripts/oracle.py`：`oracle selfcheck OK: 2000 pairs, 200 sort lists, 400 transitivity triples (seed=20261227)`。

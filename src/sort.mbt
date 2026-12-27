@@ -3,22 +3,25 @@
 ///
 /// 排序用自底向上归并排序：比较次数 O(n log n)，相等的键**保持输入顺序**
 ///（不依赖 core 的 `Array::sort_by` 是否稳定），三个后端结果一致。
+/// `sort` 与 `sort_by` 共用同一个归并实现：先把每个元素连同它的 `NaturalKey`
+/// 打包成 `SortEntry`，排完再取出原元素。
 
 ///|
-priv struct SortEntry {
+/// 排序项：预编译好的键 + 原元素（`sort` 时是 `String`，`sort_by` 时是任意 `T`）。
+priv struct SortEntry[T] {
   key : NaturalKey
-  value : String
+  value : T
 }
 
 ///|
 /// 稳定的自底向上归并排序（`c <= 0` 时取左半，保证稳定性）。
-fn stable_sort_entries(entries : Array[SortEntry]) -> Array[SortEntry] {
+fn[T] stable_sort_entries(entries : Array[SortEntry[T]]) -> Array[SortEntry[T]] {
   let n = entries.length()
   if n <= 1 {
     return entries
   }
   let mut src = entries
-  let mut dst : Array[SortEntry] = []
+  let mut dst : Array[SortEntry[T]] = []
   for i = 0; i < n; i = i + 1 {
     dst.push(src[i])
   }
@@ -68,12 +71,26 @@ pub fn sort(
   items : Array[String],
   options~ : Options = Options::default(),
 ) -> Array[String] {
-  let entries : Array[SortEntry] = []
-  for s in items {
-    entries.push(SortEntry::{ key: NaturalKey::new(s, options~), value: s, })
+  sort_by(items, fn(s) { s }, options~)
+}
+
+///|
+/// 按字符串键稳定排序任意类型的元素：`key(x)` 给出元素 `x` 的自然排序键。
+/// 返回**新数组**，不修改 `items`；比较为 0 的元素保持输入顺序。
+/// 每个元素只调用一次 `key`，其 `NaturalKey` 只编译一次（比较时不再切词）。
+/// 选项语义与 `sort` 完全相同。
+pub fn[T] sort_by(
+  items : Array[T],
+  key : (T) -> String,
+  options~ : Options = Options::default(),
+) -> Array[T] {
+  let entries : Array[SortEntry[T]] = []
+  for x in items {
+    let s = key(x)
+    entries.push(SortEntry::{ key: NaturalKey::new(s, options~), value: x, })
   }
   let sorted = stable_sort_entries(entries)
-  let out : Array[String] = []
+  let out : Array[T] = []
   for e in sorted {
     out.push(e.value)
   }
