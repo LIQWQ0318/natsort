@@ -157,9 +157,10 @@ natsort key     --items <a,b,c> | --file <path> [--decimal] print the token brea
 natsort help | --help | -h
 ```
 
-**输入**（`--items` 与 `--file` 恰选其一）
+**输入**（`--items`、`--item` 与 `--file` 恰选其一；同时给两种及以上是 `mutually exclusive` 用法错误，退出 2）
 
-- `--items <a,b,c>`：按 `,` 切分，保留空 token（`--items ""` 是 1 个空字符串项，`--items "b,a,"` 是 `["b","a",""]`）。项内含逗号时用 `--file`。
+- `--items <a,b,c>`：按 `,` 切分，保留空 token（`--items ""` 是 1 个空字符串项，`--items "b,a,"` 是 `["b","a",""]`）。项内含逗号时用 `--item` 或 `--file`。
+- `--item <value>`：**可重复**的值选项（整个 CLI 里唯一允许重复出现的选项）：每一次出现恰好贡献一个 item，原样使用（不按逗号或换行切分；`--item ""` 是一个空字符串项）。`--item value` 与 `--item=value` 等价；`--item=--x` 传入字面量 `--x`，`--item --x` 按「下一个 token 以 `--` 开头视为缺少值」处理；任何一次出现缺少值都是用法错误（退出 2，`option --item requires a value`）。例：`sort --item "Doe, John" --item "Doe, Jane"` 输出 `Doe, Jane`、`Doe, John`。`compare` 用 `--item` 时仍要求恰好 2 项。
 - `--file <path>`：UTF-8 文本，每行一项：`\n` 分行，每行去掉一个行尾 `\r`（LF / CRLF 都接受）；末尾换行不产生额外空项；中间空行是合法的空字符串项；空文件是 0 项；开头的一个 UTF-8 BOM（U+FEFF）被忽略。严格 UTF-8 解码：非法字节是数据错误，不做 lossy 替换。
 
 **选项**（`compare` / `sort` / `unique` / `check` 接受 `--ignore-case` / `--decimal` / `--path` / `--leading-zeros`；`sort` / `unique` / `check` 另外接受 `--reverse`；`key` 只接受 `--decimal`）
@@ -177,7 +178,7 @@ natsort help | --help | -h
 **语法与错误**
 
 - `--key value` 与 `--key=value` 等价；布尔开关（`--ignore-case` / `--decimal` / `--path` / `--reverse`）不带值（`--ignore-case=true`、`--reverse=true` 是用法错误）。
-- 未知选项、重复选项、位置参数（含 `--`）、缺失值、空 `--file` 路径、非法 `--leading-zeros` 值 → 用法错误（退出码 2）。
+- 未知选项、重复选项（`--item` 除外，它是唯一允许重复的选项）、位置参数（含 `--`）、缺失值（含任一 `--item` 缺值）、空 `--file` 路径、非法 `--leading-zeros` 值、输入来源同时给两种及以上 → 用法错误（退出码 2）。
 - 无法读取 `--file` 或文件不是合法 UTF-8 → 数据错误（退出码 1）。
 - `compare` 要求恰好 2 项，否则用法错误（退出码 2）。
 - 没有任何参数调用 `natsort`：把完整用法文本打印到 stderr 并退出 2。这属于用法错误，但首行是用法标题 `natsort — natural (human-friendly) string ordering`，没有 `natsort: …` 前缀，也没有 `run 'natsort help' for usage` 行。

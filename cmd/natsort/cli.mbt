@@ -21,6 +21,7 @@ pub struct Args {
   valued : Map[String, Bool]
   order : Array[String]
   positional : Array[String]
+  item_values : Array[String]
 }
 
 ///|
@@ -38,11 +39,14 @@ pub fn is_flag_key(key : String) -> Bool {
 ///|
 /// 解析子命令之后的参数：`--key value`、`--key=value`、布尔开关 `--flag`。
 /// 值以 `--` 开头的下一个 token 不会被吞掉，而是记作「缺少值」。
+/// `--item` 可以重复出现：每次出现把值原样追加到 `item_values`；只要有一次
+/// 缺少值，`valued["item"]` 就保持 `false`（不会被后续出现掩盖）。
 pub fn parse_args(tokens : Array[String]) -> Args {
   let map : Map[String, String] = Map([])
   let valued : Map[String, Bool] = Map([])
   let order : Array[String] = []
   let positional : Array[String] = []
+  let item_values : Array[String] = []
   let mut i = 0
   while i < tokens.length() {
     let t = tokens[i]
@@ -52,15 +56,38 @@ pub fn parse_args(tokens : Array[String]) -> Args {
         Some(eq) => {
           let k = body.clamped_view(start=0, end=eq).to_owned()
           let v = body.clamped_view(start=eq + 1, end=body.length()).to_owned()
+          let prev_missing = match valued.get(k) {
+            Some(false) => k == "item"
+            _ => false
+          }
           map[k] = v
-          valued[k] = true
+          valued[k] = !prev_missing
           order.push(k)
+          if k == "item" {
+            item_values.push(v)
+          }
         }
         None =>
           if is_flag_key(body) {
             map[body] = ""
             valued[body] = false
             order.push(body)
+          } else if body == "item" {
+            order.push("item")
+            let prev_missing = match valued.get("item") {
+              Some(false) => true
+              _ => false
+            }
+            if i + 1 < tokens.length() && !tokens[i + 1].has_prefix("--") {
+              let v = tokens[i + 1]
+              item_values.push(v)
+              map["item"] = v
+              valued["item"] = !prev_missing
+              i = i + 1
+            } else {
+              map["item"] = ""
+              valued["item"] = false
+            }
           } else if i + 1 < tokens.length() && !tokens[i + 1].has_prefix("--") {
             map[body] = tokens[i + 1]
             valued[body] = true
@@ -77,7 +104,7 @@ pub fn parse_args(tokens : Array[String]) -> Args {
     }
     i = i + 1
   }
-  Args::{ map, valued, order, positional, }
+  Args::{ map, valued, order, positional, item_values, }
 }
 
 ///|
@@ -93,30 +120,36 @@ pub fn normalize_command(cmd : String) -> String {
 pub fn accepted_keys(cmd : String) -> Array[String] {
   match cmd {
     "compare" =>
-      ["items", "file", "ignore-case", "decimal", "path", "leading-zeros"]
+      [
+        "items", "item", "file", "ignore-case", "decimal", "path", "leading-zeros",
+      ]
     "sort" | "unique" | "check" =>
       [
-        "items", "file", "ignore-case", "decimal", "path", "leading-zeros", "reverse",
+        "items", "item", "file", "ignore-case", "decimal", "path", "leading-zeros",
+        "reverse",
       ]
-    "key" => ["items", "file", "decimal"]
+    "key" => ["items", "item", "file", "decimal"]
     _ => []
   }
 }
 
 ///|
+/// 重复选项检查：除 `--item`（唯一允许重复的选项）外，任何选项出现两次都报错。
 fn duplicate_arg_error(args : Args) -> String {
   let counts : Map[String, Int32] = Map([])
   let mut i = 0
   while i < args.order.length() {
     let k = args.order[i]
-    let n = match counts.get(k) {
-      None => 1
-      Some(v) => v + 1
+    if k != "item" {
+      let n = match counts.get(k) {
+        None => 1
+        Some(v) => v + 1
+      }
+      if n >= 2 {
+        return "--\{k} was given more than once on the command line; specify it once"
+      }
+      counts[k] = n
     }
-    if n >= 2 {
-      return "--\{k} was given more than once on the command line; specify it once"
-    }
-    counts[k] = n
     i = i + 1
   }
   ""
@@ -165,6 +198,10 @@ fn first_arg_error(args : Args, cmd : String) -> String {
   let f = flag_value_error(args)
   if f != "" {
     return f
+  }
+  // 任一 `--item` 出现缺少值都优先报缺值，而不是让被吞掉的 `--x` 报未知选项。
+  if has(args, "item") && !has_value(args, "item") {
+    return "option --item requires a value"
   }
   unknown_arg_error(args, cmd)
 }
@@ -310,14 +347,31 @@ fn read_items_file(path : String) -> Result[Array[String], CliError] {
 ///|
 fn load_items(args : Args, cmd : String) -> Result[Array[String], CliError] {
   let hi = has(args, "items")
+  let hm = has(args, "item")
   let hf = has(args, "file")
-  if hi && hf {
-    return Err(Usage("--items and --file are mutually exclusive"))
+  let sources = (if hi { 1 } else { 0 }) +
+    (if hm { 1 } else { 0 }) +
+    (if hf { 1 } else { 0 })
+  if sources > 1 {
+    return Err(
+      Usage(
+        "--items, --item and --file are mutually exclusive (choose exactly one)",
+      ),
+    )
   }
-  if !hi && !hf {
-    return Err(Usage("\{cmd} requires --items <a,b,...> or --file <path>"))
+  if sources == 0 {
+    return Err(
+      Usage(
+        "\{cmd} requires --items <a,b,...>, --item <value> (repeatable) or --file <path>",
+      ),
+    )
   }
-  if hi {
+  if hm {
+    if !has_value(args, "item") {
+      return Err(Usage("option --item requires a value"))
+    }
+    Ok(args.item_values)
+  } else if hi {
     if !has_value(args, "items") {
       return Err(Usage("option --items requires a value"))
     }
@@ -474,7 +528,10 @@ pub fn usage_lines() -> Array[String] {
     "  natsort unique  --items <a,b,c> | --file <path> [options]   print sorted items with equivalent duplicates removed",
     "  natsort check   --items <a,b,c> | --file <path> [options]   print 'sorted' or 'not sorted'; exit 1 when not sorted",
     "  natsort key     --items <a,b,c> | --file <path> [--decimal] print the token breakdown of each item",
-    "  natsort help | --help | -h", "", "  input (exactly one of):", "    --items <a,b,c>   comma-separated items; empty tokens are kept (--items \"\" is one empty item)",
+    "  natsort help | --help | -h", "", "  input (exactly one of --items / --item / --file):",
+    "    --items <a,b,c>   comma-separated items; empty tokens are kept (--items \"\" is one empty item)",
+    "    --item <value>    one item used verbatim (no comma or newline splitting; --item \"\" is one empty item);",
+    "                      repeatable: each occurrence adds one item; the only option that may repeat",
     "    --file <path>     UTF-8 text file, one item per line (LF or CRLF; a trailing newline adds no item;",
     "                      a leading UTF-8 BOM is ignored; interior blank lines are empty items)",
     "", "  options:", "    --ignore-case     ASCII case-insensitive text comparison; original case breaks ties (A1 before a1)",
