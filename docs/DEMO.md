@@ -89,7 +89,33 @@ $ moon run cmd/natsort -- key --items "img12.png,v1.10" --decimal
 
 `unique` 在 `--leading-zeros equal` 下把 `a1` 与 `a01` 视为等价，只留先出现的 `a1`；默认 `long-first` 下 `a01` < `a1`，两者都保留。
 
-## 5. 用法错误与退出码
+## 5. 降序：`--reverse`（仅 `sort` / `unique` / `check`）
+
+```text
+$ moon run cmd/natsort -- sort --items file1,file10,file2 --reverse
+file10
+file2
+file1
+
+$ moon run cmd/natsort -- sort --items a1,a01,b2,a2 --leading-zeros equal --reverse
+b2
+a2
+a1
+a01
+
+$ moon run cmd/natsort -- unique --items a1,a01,a1,a2 --leading-zeros equal --reverse
+a2
+a1
+
+$ moon run cmd/natsort -- check --items file10,file2,file1 --reverse
+sorted
+$ echo $?
+0
+```
+
+`sort --reverse` 是稳定降序：等价类按降序排列，同一等价类内部保持输入顺序——所以 `a1` 与 `a01` 仍按输入的 `a1`、`a01` 顺序输出，而不是把升序结果整体倒过来。`unique --reverse` 与升序 `unique` 保留同样的代表元素（每类输入中最先出现者），只是类按降序输出。`check --reverse` 验证非递增，未排序时打印 `not sorted` 并退出 1。
+
+## 6. 用法错误与退出码
 
 ```text
 $ moon run cmd/natsort -- compare --items only

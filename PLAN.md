@@ -18,9 +18,9 @@ scripts/
   crosscheck_external.py  与 Python natsort 8.4.0 / GNU sort -V 的可选对照
 ```
 
-**范围内**：ASCII 数字段的自然排序（任意长度精确整数）；可选精确十进制段；三种前导零 / 字面量位数规则；ASCII 大小写不敏感 + 原始大小写 tie-break；`/` `\` 路径逐段比较；稳定排序、去重、有序检查；独立 oracle 交叉验证；CLI。
+**范围内**：ASCII 数字段的自然排序（任意长度精确整数）；可选精确十进制段；三种前导零 / 字面量位数规则；ASCII 大小写不敏感 + 原始大小写 tie-break；`/` `\` 路径逐段比较；稳定排序、去重、有序检查；独立 oracle 交叉验证；CLI（含 `sort` / `unique` / `check` 的稳定降序开关 `--reverse`）。
 
-**不在范围内**：locale 排序（UCA / DUCET）；非 ASCII 数字（阿拉伯-印度、全角、上标都按文本）；负数 / 正号 / 指数 / 千分位；文件名后缀特例（GNU filevercmp 的 `.` `~` 规则）；排序方向（`--reverse`）；stdin 管道（三个后端没有可用的同步 stdin，统一用 `--items` / `--file`）。
+**不在范围内**：locale 排序（UCA / DUCET）；非 ASCII 数字（阿拉伯-印度、全角、上标都按文本）；负数 / 正号 / 指数 / 千分位；文件名后缀特例（GNU filevercmp 的 `.` `~` 规则）；库级排序方向选项（`Options` 没有方向字段，降序只在 CLI 层实现为 `--reverse`）；stdin 管道（三个后端没有可用的同步 stdin，统一用 `--items` / `--file`）。
 
 ## 1. 硬约束
 
@@ -82,7 +82,12 @@ token   ::= text | number | decimal           （text = 一段不含 ASCII 数�
 | `help` / `--help` / `-h` | 无参数 | 用法文本 | 0 |
 
 - 输入二选一：`--items <a,b,c>`（`,` 切分保留空 token）或 `--file <path>`（UTF-8；`\n` 分行、去行尾 `\r`、末尾换行不产生空项、中间空行是空字符串项、空文件 0 项、开头一个 UTF-8 BOM 忽略、严格 UTF-8）。
-- 选项：`--ignore-case`、`--decimal`、`--path`、`--leading-zeros long-first|short-first|equal`；`key` 只接受 `--decimal`。
+- 选项：`--ignore-case`、`--decimal`、`--path`、`--leading-zeros long-first|short-first|equal`；`sort` / `unique` / `check` 另外接受 `--reverse`；`key` 只接受 `--decimal`。
+- `--reverse`（仅 `sort` / `unique` / `check`，与其它选项正交，`Options` 不新增字段）：
+  - `sort --reverse`：降序且**稳定**——等价类按降序排列，同一等价类内部保持输入顺序（不是把升序结果倒过来）。实现：先 `@lib.sort` 升序，再用 `@lib.equal` 切成极大等价类连续段，从后往前按段输出。
+  - `unique --reverse`：等价类与代表元素（每类输入中最先出现者）同不加 `--reverse`，仅等价类按降序输出（`@lib.sort_unique` 的结果倒序）。
+  - `check --reverse`：相邻对全部满足 `compare(items[i-1], items[i]) >= 0` 时打印 `sorted`（退出 0），否则 `not sorted`（退出 1）；空 / 单项视为已排序。
+  - `compare` / `key` 传 `--reverse` 是未知选项（退出 2）；`--reverse=true` 是「开关不接受值」（退出 2）；重复 `--reverse` 是重复选项错误（退出 2）。
 - 参数语法：`--key value` == `--key=value`；布尔开关不带值；`--` 与位置参数是用法错误；值以 `--` 开头时记「缺少值」。
 - 退出码：0 成功 / 1 数据错误（`check` 未排序也走 1）/ 2 用法错误。错误信息走 stderr，首行 `natsort: …`（用法错误附 `run 'natsort help' for usage`）或 `error: …`（数据错误）。
 - 没有任何参数调用 `natsort` 是把完整用法文本打印到 stderr 并退出 2：属于用法错误，但首行是用法标题 `natsort — natural (human-friendly) string ordering`，没有 `natsort: …` 前缀，也没有 `run 'natsort help' for usage` 行。
@@ -92,7 +97,7 @@ token   ::= text | number | decimal           （text = 一段不含 ASCII 数�
 
 - `moon check`：0 error，0 warning。
 - `moon fmt --check`：通过。
-- `moon test --release`（wasm）、`--target wasm-gc`、`--target js`：**79 / 79**。
+- `moon test --release`（wasm）、`--target wasm-gc`、`--target js`：**84 / 84**。
 - `moon build` 三个目标（wasm / wasm-gc / js）通过。
 - 黄金向量 234 条断言、随机差分 260 条断言（种子 20261227）、手写 + 属性 + CLI 测试全部通过。
 - `python scripts/oracle.py`：`oracle selfcheck OK: 2000 pairs, 200 sort lists, 400 transitivity triples (seed=20261227)`。

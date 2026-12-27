@@ -32,7 +32,7 @@ pub struct Outcome {
 ///|
 /// 不带值的布尔开关。
 pub fn is_flag_key(key : String) -> Bool {
-  key == "ignore-case" || key == "decimal" || key == "path"
+  key == "ignore-case" || key == "decimal" || key == "path" || key == "reverse"
 }
 
 ///|
@@ -92,8 +92,12 @@ pub fn normalize_command(cmd : String) -> String {
 /// 每个子命令接受的选项白名单；未知命令返回空数组。
 pub fn accepted_keys(cmd : String) -> Array[String] {
   match cmd {
-    "compare" | "sort" | "unique" | "check" =>
+    "compare" =>
       ["items", "file", "ignore-case", "decimal", "path", "leading-zeros"]
+    "sort" | "unique" | "check" =>
+      [
+        "items", "file", "ignore-case", "decimal", "path", "leading-zeros", "reverse",
+      ]
     "key" => ["items", "file", "decimal"]
     _ => []
   }
@@ -362,8 +366,75 @@ fn cmd_compare(
 }
 
 ///|
-fn cmd_check(items : Array[String], opts : @lib.Options) -> Outcome {
-  if @lib.is_sorted(items, options=opts) {
+/// 稳定降序排序：先做稳定升序（`@lib.sort`），再按 `@lib.equal` 切成极大的
+/// 等价类连续段，从后往前按段输出，段内保持升序结果里的输入顺序。
+/// 等价于用反向比较器做稳定排序，但只依赖库的公开 API。
+fn sort_reverse(items : Array[String], opts : @lib.Options) -> Array[String] {
+  let asc = @lib.sort(items, options=opts)
+  let n = asc.length()
+  let out : Array[String] = []
+  if n == 0 {
+    return out
+  }
+  let starts : Array[Int32] = [0]
+  let mut i = 1
+  while i < n {
+    if !@lib.equal(asc[i - 1], asc[i], options=opts) {
+      starts.push(i)
+    }
+    i = i + 1
+  }
+  let mut g = starts.length() - 1
+  while g >= 0 {
+    let start = starts[g]
+    let end = if g + 1 < starts.length() { starts[g + 1] } else { n }
+    let mut j = start
+    while j < end {
+      out.push(asc[j])
+      j = j + 1
+    }
+    g = g - 1
+  }
+  out
+}
+
+///|
+/// 返回倒序的新数组（不修改输入）。
+fn reversed(items : Array[String]) -> Array[String] {
+  let out : Array[String] = []
+  let mut i = items.length() - 1
+  while i >= 0 {
+    out.push(items[i])
+    i = i - 1
+  }
+  out
+}
+
+///|
+fn check_reverse(items : Array[String], opts : @lib.Options) -> Bool {
+  let n = items.length()
+  let mut i = 1
+  while i < n {
+    if @lib.compare(items[i - 1], items[i], options=opts) < 0 {
+      return false
+    }
+    i = i + 1
+  }
+  true
+}
+
+///|
+fn cmd_check(
+  items : Array[String],
+  opts : @lib.Options,
+  reverse~ : Bool = false,
+) -> Outcome {
+  let ok = if reverse {
+    check_reverse(items, opts)
+  } else {
+    @lib.is_sorted(items, options=opts)
+  }
+  if ok {
     Outcome::{ lines: ["sorted"], code: 0, }
   } else {
     Outcome::{ lines: ["not sorted"], code: 1, }
@@ -410,7 +481,9 @@ pub fn usage_lines() -> Array[String] {
     "    --decimal         compare `integer.frac` as an exact decimal (1.10 < 1.2); no exponents or signs",
     "    --path            split on '/' and '\\' and compare path components; empty components are ignored",
     "    --leading-zeros <long-first|short-first|equal>", "                      how numerically equal literals with different digit counts order",
-    "                      (default: long-first, so 001 < 01 < 1)", "", "  key prints one line per item:  #<i>: Text(\"img\") Number(\"12\") Text(\".png\")",
+    "                      (default: long-first, so 001 < 01 < 1)", "    --reverse         sort / unique / check only: descending natural order; sort --reverse is stable",
+    "                      (equivalent items keep their input order; check --reverse expects non-increasing)",
+    "", "  key prints one line per item:  #<i>: Text(\"img\") Number(\"12\") Text(\".png\")",
     "  (an item with no tokens prints (empty))", "", "  exit 0 = ok (check: sorted), 1 = data error (check: not sorted), 2 = usage error",
   ]
 }
@@ -475,12 +548,26 @@ pub fn run_cli(
     Ok(xs) => xs
     Err(e) => return finish_error(e, err)
   }
+  let reverse = has(args, "reverse")
   let outcome : Result[Outcome, CliError] = match cmd {
     "compare" => cmd_compare(items, opts)
-    "sort" => Ok(Outcome::{ lines: @lib.sort(items, options=opts), code: 0, })
-    "unique" =>
-      Ok(Outcome::{ lines: @lib.sort_unique(items, options=opts), code: 0, })
-    "check" => Ok(cmd_check(items, opts))
+    "sort" => {
+      let lines = if reverse {
+        sort_reverse(items, opts)
+      } else {
+        @lib.sort(items, options=opts)
+      }
+      Ok(Outcome::{ lines, code: 0, })
+    }
+    "unique" => {
+      let lines = if reverse {
+        reversed(@lib.sort_unique(items, options=opts))
+      } else {
+        @lib.sort_unique(items, options=opts)
+      }
+      Ok(Outcome::{ lines, code: 0, })
+    }
+    "check" => Ok(cmd_check(items, opts, reverse~))
     "key" => Ok(cmd_key(items, opts))
     _ => Err(Usage("unknown command '\{raw_cmd}'"))
   }
