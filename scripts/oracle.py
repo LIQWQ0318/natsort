@@ -37,6 +37,14 @@ component lists are compared lexicographically.
 from fractions import Fraction
 from functools import cmp_to_key
 import random
+import sys
+
+# The contract requires exact integer comparison at arbitrary length, but
+# Python 3.11+ refuses int(str) conversions longer than 4300 digits by
+# default (sys.int_max_str_digits).  Remove the limit so path A can build
+# keys for digit runs of any length.
+if hasattr(sys, "set_int_max_str_digits"):
+    sys.set_int_max_str_digits(0)
 
 LONG_FIRST = "long-first"
 SHORT_FIRST = "short-first"
@@ -388,6 +396,31 @@ def selfcheck(trials=2000, seed=20261227):
         if ab >= 0 and bc >= 0 and ac < 0:
             raise AssertionError("transitivity broken: %r %r %r %r" % (a, b, c, opt))
         triples += 1
+    # deterministic long-number coverage: digit runs longer than Python's
+    # default 4300-digit int-str limit must still compare exactly on both
+    # oracle paths (path A builds int/Fraction keys, path B walks digits).
+    long_a = "1" * 4301
+    long_b = "1" * 4300
+    if check_row(long_a, "2", Options()) != 1:
+        raise AssertionError("long number should exceed 2")
+    if check_row("2", long_a, Options()) != -1:
+        raise AssertionError("2 should be below long number")
+    if check_row(long_a, long_b, Options()) != 1:
+        raise AssertionError("4301-digit number should exceed 4300-digit one")
+    if check_row(long_a, long_a, Options()) != 0:
+        raise AssertionError("long number reflexivity broken")
+    long_prefix = "1." + "0" * 4299 + "1"
+    long_prefix_2 = "1." + "0" * 4299 + "2"
+    if check_row(long_prefix, long_prefix_2, Options(decimal=True)) != -1:
+        raise AssertionError("long decimal fraction comparison broken")
+    if check_row("9" * 4301 + ".1", "9" * 4301 + ".01",
+                 Options(decimal=True)) != 1:
+        raise AssertionError("long decimal integer part comparison broken")
+    lz_short = Options(leading_zeros=SHORT_FIRST)
+    if check_row("0" * 10 + long_a, long_a, lz_short) != 1:
+        raise AssertionError("long number leading-zero tiebreak broken")
+    if check_row("0" * 10 + long_a, long_a, Options()) != -1:
+        raise AssertionError("long number long-first tiebreak broken")
     print("oracle selfcheck OK: %d pairs, %d sort lists, %d transitivity triples (seed=%d)"
           % (pairs, lists, triples, seed))
 
