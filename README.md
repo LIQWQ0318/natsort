@@ -12,17 +12,7 @@
 
 ## 为什么
 
-文件名列表、版本号、章节号、带编号的路径，普通字典序都会把 `file10` 排在 `file2` 前面。自然排序是 Python `natsort`、GNU `sort -V`、`ls -v` 这些工具在做的事；MoonBit 生态里还没有同类库。
-
-### 生态查重（2026-12-27 的 mooncakes 索引，4609 个模块）
-
-| 关键词 | 命中 | 说明 |
-|---|---|---|
-| `natsort` / `natural sort` / `natural-sort` / `natural order` / `natural compare` | 0 / 0 / 0 / 0 / 0 | |
-| `human sort` / `human-sort` / `human sorting` | 0 / 0 / 0 | |
-| `alphanumeric sort` / `filename sort` / `file name sort` / `case insensitive sort` | 0 / 0 / 0 / 0 | |
-| `leading zero` / `version sort` / `version-sort` | 0 / 0 / 0 | |
-| 相邻但不重复 | — | `bobzhang/sort`、`cli/sort`（coreutils 风格的普通行排序）、`moon-collate`（Unicode Collation Algorithm / DUCET 排序键，locale 敏感）、`Lxxbv/glob` / `moonbitstack/moonglob`（路径 glob）、各类 semver 库（版本号比较） |
+文件名列表、版本号、章节号、带编号的路径，普通字典序都会把 `file10` 排在 `file2` 前面。自然排序是 Python `natsort`、GNU `sort -V`、`ls -v` 这些工具在做的事。
 
 ## 功能
 
