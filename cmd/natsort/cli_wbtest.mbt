@@ -341,3 +341,152 @@ test "cli: split_items and split_lines pure helpers" {
   assert_eq(split_lines("\u{FEFF}a\nb\n"), ["a", "b"])
   assert_eq(split_lines("a\rb\n"), ["a\rb"])
 }
+
+///|
+test "cli: --reverse sort is stable descending" {
+  let r = capture([
+    "natsort", "sort", "--items", "file1,file10,file2", "--reverse",
+  ])
+  assert_eq(r.code, 0)
+  assert_eq(r.errs.length(), 0)
+  assert_eq(r.outs, ["file10", "file2", "file1"])
+  // 稳定性：等价类降序，同一等价类内部保持输入顺序
+  let r2 = capture([
+    "natsort", "sort", "--items", "a1,a01,b2,a2", "--leading-zeros", "equal", "--reverse",
+  ])
+  assert_eq(r2.code, 0)
+  assert_eq(r2.outs, ["b2", "a2", "a1", "a01"])
+  // 全部等价时整体保持输入顺序（不是把升序结果简单倒过来）
+  let r3 = capture([
+    "natsort", "sort", "--items", "x1,x01,x001", "--leading-zeros", "equal", "--reverse",
+  ])
+  assert_eq(r3.outs, ["x1", "x01", "x001"])
+  let r4 = capture(["natsort", "sort", "--items", "", "--reverse"])
+  assert_eq(r4.code, 0)
+  assert_eq(r4.outs, [""])
+  let p = write_tmp("reverse_empty.txt", "")
+  let r5 = capture(["natsort", "sort", "--file", p, "--reverse"])
+  assert_eq(r5.code, 0)
+  assert_eq(r5.outs.length(), 0)
+  // 选项顺序无关，--items=... 形式同样接受
+  let r6 = capture([
+    "natsort", "sort", "--reverse", "--items=img1.png,img10.png,img2.png",
+  ])
+  assert_eq(r6.outs, ["img10.png", "img2.png", "img1.png"])
+}
+
+///|
+test "cli: --reverse unique keeps the same representatives in descending class order" {
+  let r = capture([
+    "natsort", "unique", "--items", "a1,a01,a1,a2", "--leading-zeros", "equal", "--reverse",
+  ])
+  assert_eq(r.code, 0)
+  assert_eq(r.errs.length(), 0)
+  assert_eq(r.outs, ["a2", "a1"])
+  // 默认 long-first 下 a01 < a1，两类都保留
+  let r2 = capture(["natsort", "unique", "--items", "a1,a01,a1,a2", "--reverse"])
+  assert_eq(r2.outs, ["a2", "a1", "a01"])
+  let r3 = capture([
+    "natsort", "unique", "--items", "a/b,a//b,a/c", "--path", "--reverse",
+  ])
+  assert_eq(r3.outs, ["a/c", "a/b"])
+  let r4 = capture([
+    "natsort", "unique", "--items", "1.5,1.50,1.05,1.2", "--decimal", "--leading-zeros",
+    "equal", "--reverse",
+  ])
+  assert_eq(r4.outs, ["1.5", "1.2", "1.05"])
+}
+
+///|
+test "cli: --reverse check accepts non-increasing order" {
+  let r = capture([
+    "natsort", "check", "--items", "file10,file2,file1", "--reverse",
+  ])
+  assert_eq(r.code, 0)
+  assert_eq(r.outs, ["sorted"])
+  assert_eq(r.errs.length(), 0)
+  let r2 = capture(["natsort", "check", "--items", "file1,file2", "--reverse"])
+  assert_eq(r2.code, 1)
+  assert_eq(r2.outs, ["not sorted"])
+  assert_eq(r2.errs.length(), 0)
+  // 相邻等价对满足 compare >= 0
+  let r3 = capture([
+    "natsort", "check", "--items", "a1,a01", "--leading-zeros", "equal", "--reverse",
+  ])
+  assert_eq(r3.code, 0)
+  assert_eq(r3.outs, ["sorted"])
+  // 默认 long-first 下 compare(a01, a1) == -1，不满足非递增
+  let r4 = capture(["natsort", "check", "--items", "a01,a1", "--reverse"])
+  assert_eq(r4.code, 1)
+  assert_eq(r4.outs, ["not sorted"])
+  // 空输入与单项视为已排序
+  let p = write_tmp("check_reverse_empty.txt", "")
+  let r5 = capture(["natsort", "check", "--file", p, "--reverse"])
+  assert_eq(r5.code, 0)
+  assert_eq(r5.outs, ["sorted"])
+  let r6 = capture(["natsort", "check", "--items", "only", "--reverse"])
+  assert_eq(r6.code, 0)
+  assert_eq(r6.outs, ["sorted"])
+}
+
+///|
+test "cli: --reverse combines with --decimal / --path / --ignore-case" {
+  let r = capture([
+    "natsort", "sort", "--items", "1.5,1.50,1.05,1.2", "--decimal", "--reverse",
+  ])
+  assert_eq(r.code, 0)
+  assert_eq(r.outs, ["1.5", "1.50", "1.2", "1.05"])
+  let r2 = capture([
+    "natsort", "sort", "--items", "a/10,a/2,a/1", "--path", "--reverse",
+  ])
+  assert_eq(r2.outs, ["a/10", "a/2", "a/1"])
+  let r3 = capture([
+    "natsort", "sort", "--items", "b,A,a,B", "--ignore-case", "--reverse",
+  ])
+  assert_eq(r3.outs, ["b", "B", "a", "A"])
+  let r4 = capture([
+    "natsort", "check", "--items", "1.5,1.50,1.2", "--decimal", "--reverse",
+  ])
+  assert_eq(r4.code, 0)
+  assert_eq(r4.outs, ["sorted"])
+  let r5 = capture([
+    "natsort", "check", "--items", "b,B,a,A", "--ignore-case", "--reverse",
+  ])
+  assert_eq(r5.code, 0)
+  assert_eq(r5.outs, ["sorted"])
+  let r6 = capture([
+    "natsort", "check", "--items", "a/1,a/10,a/2", "--path", "--reverse",
+  ])
+  assert_eq(r6.code, 1)
+  assert_eq(r6.outs, ["not sorted"])
+}
+
+///|
+test "cli: --reverse rejected for compare and key; value and duplicate errors" {
+  let r = capture(["natsort", "compare", "--items", "a,b", "--reverse"])
+  assert_eq(r.code, 2)
+  assert_true(r.errs[0].contains("unknown option '--reverse' for compare"))
+  let r2 = capture(["natsort", "key", "--items", "a,b", "--reverse"])
+  assert_eq(r2.code, 2)
+  assert_true(r2.errs[0].contains("unknown option '--reverse' for key"))
+  let r3 = capture(["natsort", "sort", "--items", "a,b", "--reverse=true"])
+  assert_eq(r3.code, 2)
+  assert_true(r3.errs[0].contains("does not take a value"))
+  let r4 = capture([
+    "natsort", "sort", "--items", "a,b", "--reverse", "--reverse",
+  ])
+  assert_eq(r4.code, 2)
+  assert_true(r4.errs[0].contains("more than once"))
+  let r5 = capture(["natsort", "unique", "--items", "a,b", "--reverse=1"])
+  assert_eq(r5.code, 2)
+  assert_true(r5.errs[0].contains("does not take a value"))
+  // 用法文本提到 --reverse
+  let h = capture(["natsort", "help"])
+  let mut mentions = false
+  for line in h.outs {
+    if line.contains("--reverse") {
+      mentions = true
+    }
+  }
+  assert_true(mentions)
+}

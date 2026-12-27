@@ -162,16 +162,21 @@ natsort help | --help | -h
 - `--items <a,b,c>`：按 `,` 切分，保留空 token（`--items ""` 是 1 个空字符串项，`--items "b,a,"` 是 `["b","a",""]`）。项内含逗号时用 `--file`。
 - `--file <path>`：UTF-8 文本，每行一项：`\n` 分行，每行去掉一个行尾 `\r`（LF / CRLF 都接受）；末尾换行不产生额外空项；中间空行是合法的空字符串项；空文件是 0 项；开头的一个 UTF-8 BOM（U+FEFF）被忽略。严格 UTF-8 解码：非法字节是数据错误，不做 lossy 替换。
 
-**选项**（`compare` / `sort` / `unique` / `check` 接受全部；`key` 只接受 `--decimal`）
+**选项**（`compare` / `sort` / `unique` / `check` 接受 `--ignore-case` / `--decimal` / `--path` / `--leading-zeros`；`sort` / `unique` / `check` 另外接受 `--reverse`；`key` 只接受 `--decimal`）
 
 - `--ignore-case`：`Options.ignore_case = true`。
 - `--decimal`：`Options.decimal = true`。
 - `--path`：`Options.path = true`。
 - `--leading-zeros long-first | short-first | equal`：`Options.leading_zeros`，默认 `long-first`。
+- `--reverse`（仅 `sort` / `unique` / `check`）：按自然序降序，与上面四个选项正交（方向只属于 CLI，`Options` 没有方向字段）。
+  - `sort --reverse`：按自然序降序输出且**保持稳定**——等价类按降序排列，同一等价类内部的元素保持输入顺序（不是把升序结果简单倒过来）。例：`sort --items a1,a01,b2,a2 --leading-zeros equal --reverse` → `b2`、`a2`、`a1`、`a01`。
+  - `unique --reverse`：等价类与保留的代表元素和不加 `--reverse` 时完全相同（每类保留输入中最先出现者），只是等价类按降序输出。例：`unique --items a1,a01,a1,a2 --leading-zeros equal --reverse` → `a2`、`a1`。
+  - `check --reverse`：当且仅当每个相邻对都满足 `compare(items[i-1], items[i]) >= 0` 时打印 `sorted` 并退出 0，否则打印 `not sorted` 并退出 1；空输入与单项视为已排序。例：`check --items file10,file2,file1 --reverse` → `sorted`（0）；`check --items file1,file2 --reverse` → `not sorted`（1）。
+  - `compare` / `key` 不接受 `--reverse`（未知选项，退出 2）。
 
 **语法与错误**
 
-- `--key value` 与 `--key=value` 等价；布尔开关（`--ignore-case` / `--decimal` / `--path`）不带值（`--ignore-case=true` 是用法错误）。
+- `--key value` 与 `--key=value` 等价；布尔开关（`--ignore-case` / `--decimal` / `--path` / `--reverse`）不带值（`--ignore-case=true`、`--reverse=true` 是用法错误）。
 - 未知选项、重复选项、位置参数（含 `--`）、缺失值、空 `--file` 路径、非法 `--leading-zeros` 值 → 用法错误（退出码 2）。
 - 无法读取 `--file` 或文件不是合法 UTF-8 → 数据错误（退出码 1）。
 - `compare` 要求恰好 2 项，否则用法错误（退出码 2）。
