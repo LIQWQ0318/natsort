@@ -33,7 +33,11 @@ pub struct Outcome {
 ///|
 /// 不带值的布尔开关。
 pub fn is_flag_key(key : String) -> Bool {
-  key == "ignore-case" || key == "decimal" || key == "path" || key == "reverse"
+  key == "ignore-case" ||
+  key == "decimal" ||
+  key == "path" ||
+  key == "reverse" ||
+  key == "nul"
 }
 
 ///|
@@ -122,13 +126,14 @@ pub fn accepted_keys(cmd : String) -> Array[String] {
     "compare" =>
       [
         "items", "item", "file", "ignore-case", "decimal", "path", "leading-zeros",
+        "nul",
       ]
     "sort" | "unique" | "check" =>
       [
         "items", "item", "file", "ignore-case", "decimal", "path", "leading-zeros",
-        "reverse",
+        "reverse", "nul",
       ]
-    "key" => ["items", "item", "file", "decimal"]
+    "key" => ["items", "item", "file", "decimal", "nul"]
     _ => []
   }
 }
@@ -329,7 +334,37 @@ pub fn split_lines(text : String) -> Array[String] {
 }
 
 ///|
-fn read_items_file(path : String) -> Result[Array[String], CliError] {
+/// 按 NUL 字符（`U+0000`）切分 `--file` 的文本（`--nul` 模式）：
+/// - `a\0b\0c` → `a`、`b`、`c`；末尾的 NUL 不产生额外空项（`a\0` → 1 项）；
+/// - 空文本 → 0 项；`\0` → 1 个空字符串项；中间连续 NUL 产生空字符串项（`a\0\0b` → `a`、`""`、`b`）；
+/// - 不做 `\r` 剥离，也不剥离开头 BOM：每个字段原样使用。
+pub fn split_nul(text : String) -> Array[String] {
+  let chars = text.to_array()
+  let n = chars.length()
+  let out : Array[String] = []
+  if n == 0 {
+    return out
+  }
+  let mut start = 0
+  let mut i = 0
+  while i < n {
+    if chars[i].to_int() == 0 {
+      out.push(chars_slice(chars, start, i))
+      start = i + 1
+    }
+    i = i + 1
+  }
+  if start < n {
+    out.push(chars_slice(chars, start, n))
+  }
+  out
+}
+
+///|
+fn read_items_file(
+  path : String,
+  nul~ : Bool = false,
+) -> Result[Array[String], CliError] {
   let bytes : Bytes? = Some(@fs.read_file_to_bytes(path)) catch { _ => None }
   let b = match bytes {
     None => return Err(Data("cannot read file '\{path}'"))
@@ -340,7 +375,7 @@ fn read_items_file(path : String) -> Result[Array[String], CliError] {
   }
   match decoded {
     None => Err(Data("file '\{path}' is not valid UTF-8"))
-    Some(text) => Ok(split_lines(text))
+    Some(text) => Ok(if nul { split_nul(text) } else { split_lines(text) })
   }
 }
 
@@ -358,6 +393,9 @@ fn load_items(args : Args, cmd : String) -> Result[Array[String], CliError] {
         "--items, --item and --file are mutually exclusive (choose exactly one)",
       ),
     )
+  }
+  if has(args, "nul") && !hf {
+    return Err(Usage("option --nul can only be used with --file"))
   }
   if sources == 0 {
     return Err(
@@ -381,7 +419,7 @@ fn load_items(args : Args, cmd : String) -> Result[Array[String], CliError] {
     if !has_value(args, "file") || path.is_empty() {
       return Err(Usage("option --file requires a non-empty path"))
     }
-    read_items_file(path)
+    read_items_file(path, nul=has(args, "nul"))
   }
 }
 
@@ -533,13 +571,16 @@ pub fn usage_lines() -> Array[String] {
     "    --item <value>    one item used verbatim (no comma or newline splitting; --item \"\" is one empty item);",
     "                      repeatable: each occurrence adds one item; the only option that may repeat",
     "    --file <path>     UTF-8 text file, one item per line (LF or CRLF; a trailing newline adds no item;",
-    "                      a leading UTF-8 BOM is ignored; interior blank lines are empty items)",
+    "                      a leading UTF-8 BOM is ignored; interior blank lines are empty items);",
+    "                      with --nul: split on NUL (U+0000) instead, every field verbatim",
     "", "  options:", "    --ignore-case     ASCII case-insensitive text comparison; original case breaks ties (A1 before a1)",
     "    --decimal         compare `integer.frac` as an exact decimal (1.10 < 1.2); no exponents or signs",
     "    --path            split on '/' and '\\' and compare path components; empty components are ignored",
     "    --leading-zeros <long-first|short-first|equal>", "                      how numerically equal literals with different digit counts order",
     "                      (default: long-first, so 001 < 01 < 1)", "    --reverse         sort / unique / check only: descending natural order; sort --reverse is stable",
     "                      (equivalent items keep their input order; check --reverse expects non-increasing)",
+    "    --nul             --file only: split the decoded UTF-8 text on NUL (U+0000) instead of lines;",
+    "                      fields are verbatim (no CR or BOM stripping); a trailing NUL adds no item",
     "", "  key prints one line per item:  #<i>: Text(\"img\") Number(\"12\") Text(\".png\")",
     "  (an item with no tokens prints (empty))", "", "  exit 0 = ok (check: sorted), 1 = data error (check: not sorted), 2 = usage error",
   ]

@@ -78,12 +78,13 @@ token   ::= text | number | decimal           （text = 一段不含 ASCII 数�
 | `sort` | ≥ 0 项 | 每行一项 | 0 |
 | `unique` | ≥ 0 项 | 每行一项 | 0 |
 | `check` | ≥ 0 项 | `sorted` / `not sorted` | 0 / 1 |
-| `key` | ≥ 0 项（`--items` / `--item` / `--file` / `--decimal`） | 每项一行 `#i: <tokens>` | 0 |
+| `key` | ≥ 0 项（`--items` / `--item` / `--file` / `--nul` / `--decimal`） | 每项一行 `#i: <tokens>` | 0 |
 | `help` / `--help` / `-h` | 无参数 | 用法文本 | 0 |
 
 - 输入三选一：`--items <a,b,c>`（`,` 切分保留空 token）、`--item <value>`（可重复，每次出现原样贡献一个 item，不按逗号或换行切分，`--item ""` 是一个空字符串项）或 `--file <path>`（UTF-8；`\n` 分行、去行尾 `\r`、末尾换行不产生空项、中间空行是空字符串项、空文件 0 项、开头一个 UTF-8 BOM 忽略、严格 UTF-8）。同时给两种及以上是「mutually exclusive」用法错误（退出 2），一种都没给也是用法错误（退出 2）。
 - `--item` 是唯一允许重复出现的选项：每次出现贡献一个 item；任一次出现缺少值（在末尾或下一个 token 以 `--` 开头）是用法错误（退出 2）。其它选项重复仍报「more than once」。`--item value` 与 `--item=value` 等价，`--item=--x` 传字面量 `--x`。
-- 选项：`--ignore-case`、`--decimal`、`--path`、`--leading-zeros long-first|short-first|equal`；`sort` / `unique` / `check` 另外接受 `--reverse`；`key` 只接受 `--decimal`。`compare` 用 `--item` 时仍要求恰好 2 项。
+- 选项：`--ignore-case`、`--decimal`、`--path`、`--leading-zeros long-first|short-first|equal`；`sort` / `unique` / `check` 另外接受 `--reverse`；五个子命令都接受仅用于 `--file` 的 `--nul`（`compare` / `key` 的 `--nul` 也只能配 `--file`）；`key` 只接受 `--decimal` 与 `--nul`。`compare` 用 `--item` 时仍要求恰好 2 项。
+- `--nul`（只影响 `--file` 的切分方式）：把严格解码后的 UTF-8 文本按 NUL 字符（`U+0000`）切分，每个字段原样成为一项——`a\0b\0c` → `a`、`b`、`c`；末尾 NUL 不产生额外空项（`a\0` → 1 项）；空文件 0 项；`\0` → 1 个空字符串项；中间连续 NUL 产生空字符串项（`a\0\0b` → `a`、`""`、`b`）；不做 `\r` 剥离，也不剥离开头 BOM。非法 UTF-8 或读不到文件仍是数据错误（退出 1）。`--nul` 与 `--items` / `--item` 同用、或没有任何输入来源都是用法错误（退出 2，`option --nul can only be used with --file`）；`--nul=true` 是「开关不接受值」（退出 2）；重复 `--nul` 是重复选项错误（退出 2）。
 - `--reverse`（仅 `sort` / `unique` / `check`，与其它选项正交，`Options` 不新增字段）：
   - `sort --reverse`：降序且**稳定**——等价类按降序排列，同一等价类内部保持输入顺序（不是把升序结果倒过来）。实现：先 `@lib.sort` 升序，再用 `@lib.equal` 切成极大等价类连续段，从后往前按段输出。
   - `unique --reverse`：等价类与代表元素（每类输入中最先出现者）同不加 `--reverse`，仅等价类按降序输出（`@lib.sort_unique` 的结果倒序）。
@@ -98,7 +99,7 @@ token   ::= text | number | decimal           （text = 一段不含 ASCII 数�
 
 - `moon check`：0 error，0 warning。
 - `moon fmt --check`：通过。
-- `moon test --release`（wasm）、`--target wasm-gc`、`--target js`：**90 / 90**。
+- `moon test --release`（wasm）、`--target wasm-gc`、`--target js`：**98 / 98**。
 - `moon build` 三个目标（wasm / wasm-gc / js）通过。
 - 黄金向量 234 条断言、随机差分 260 条断言（种子 20261227）、手写 + 属性 + CLI 测试全部通过。
 - `python scripts/oracle.py`：`oracle selfcheck OK: 2000 pairs, 200 sort lists, 400 transitivity triples (seed=20261227)`。

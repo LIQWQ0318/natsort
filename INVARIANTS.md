@@ -140,13 +140,13 @@
 
 ### I-14 CLI 的退出码、输出流与输入边界
 
-**陈述**：`run_cli(argv, out, err)` 的返回值与文本：0 成功（`check` 已排序）/ 1 数据错误（`check` 未排序、文件读不到、非法 UTF-8）/ 2 用法错误（未知命令 / 未知选项 / 重复选项 / 位置参数 / 缺值 / `--items`、`--item` 与 `--file` 同时给两种或以上或都未给 / 空 `--file` 路径 / 非法 `--leading-zeros` / 布尔开关带值 / `compare` 项数 ≠ 2）。成功与 verdict 走 `out`，错误走 `err`。`--file` 支持 LF / CRLF、无尾随换行、空文件（0 项）、内部空行（空串项）、忽略开头 BOM、拒绝非法 UTF-8。`--item <value>` 可重复（唯一允许重复的选项），每次出现原样贡献一个 item（不按逗号 / 换行切分，`--item ""` 是空串项）；`--item value` 与 `--item=value` 等价，`--item=--x` 传字面量 `--x`；任一次 `--item` 缺值是用法错误（2）；其它选项重复仍报重复选项错误（2）。`--reverse` 只被 `sort` / `unique` / `check` 接受：`sort --reverse` 稳定降序（等价类降序、类内保持输入顺序），`unique --reverse` 等价类与代表元素同升序、类按降序输出，`check --reverse` 在相邻 `compare >= 0` 时为 `sorted`（0）否则 `not sorted`（1）；`compare` / `key` 传 `--reverse` 是未知选项（2），`--reverse=true` 是「开关不接受值」（2），重复是重复选项错误（2）。
+**陈述**：`run_cli(argv, out, err)` 的返回值与文本：0 成功（`check` 已排序）/ 1 数据错误（`check` 未排序、文件读不到、非法 UTF-8）/ 2 用法错误（未知命令 / 未知选项 / 重复选项 / 位置参数 / 缺值 / `--items`、`--item` 与 `--file` 同时给两种或以上或都未给 / 空 `--file` 路径 / 非法 `--leading-zeros` / 布尔开关带值 / `--nul` 未与 `--file` 同用 / `compare` 项数 ≠ 2）。成功与 verdict 走 `out`，错误走 `err`。`--file` 支持 LF / CRLF、无尾随换行、空文件（0 项）、内部空行（空串项）、忽略开头 BOM、拒绝非法 UTF-8。`--item <value>` 可重复（唯一允许重复的选项），每次出现原样贡献一个 item（不按逗号 / 换行切分，`--item ""` 是空串项）；`--item value` 与 `--item=value` 等价，`--item=--x` 传字面量 `--x`；任一次 `--item` 缺值是用法错误（2）；其它选项重复仍报重复选项错误（2）。`--reverse` 只被 `sort` / `unique` / `check` 接受：`sort --reverse` 稳定降序（等价类降序、类内保持输入顺序），`unique --reverse` 等价类与代表元素同升序、类按降序输出，`check --reverse` 在相邻 `compare >= 0` 时为 `sorted`（0）否则 `not sorted`（1）；`compare` / `key` 传 `--reverse` 是未知选项（2），`--reverse=true` 是「开关不接受值」（2），重复是重复选项错误（2）。`--nul` 被五个子命令（`compare` / `sort` / `unique` / `check` / `key`）接受且只影响 `--file`：解码后的文本按 NUL（`U+0000`）切分，每个字段原样成为一项（`a\0b\0c` → `a`、`b`、`c`；末尾 NUL 不产生额外空项；空文件 0 项；`\0` → 1 个空串项；中间连续 NUL 是空串项；不剥 `\r`、不剥 BOM）；与 `--items` / `--item` 同用或没有输入来源是用法错误（2），`--nul=true` 是「开关不接受值」（2），重复是重复选项错误（2）；不带 `--nul` 时 `--file` 行为不变。
 
 **为什么需要**：脚本依赖退出码与流分离；边界规则不清会出现「静默丢数据」。
 
-**证明**：逻辑集中在 `cmd/natsort/cli.mbt`；`run_cli` 通过回调输出且不调用 `@sys.exit`，所以测试能直接断言退出码与文本。`parse_args` 把每次 `--item` 的值追加进 `Args.item_values`，只要有一次缺值就保持 `valued["item"] = false`；`duplicate_arg_error` 对 `item` 豁免计数；`load_items` 统计三个来源并拒绝多选。降序只在 CLI 层实现：`sort --reverse` 先做稳定升序再用 `@lib.equal` 切成极大等价类连续段、从后往前按段输出；`unique --reverse` 是对 `@lib.sort_unique` 结果倒序；`check --reverse` 检查相邻 `compare >= 0`。
+**证明**：逻辑集中在 `cmd/natsort/cli.mbt`；`run_cli` 通过回调输出且不调用 `@sys.exit`，所以测试能直接断言退出码与文本。`parse_args` 把每次 `--item` 的值追加进 `Args.item_values`，只要有一次缺值就保持 `valued["item"] = false`；`duplicate_arg_error` 对 `item` 豁免计数；`load_items` 统计三个来源并拒绝多选，`--nul` 存在但不是 `--file` 时判用法错误，文件分支按 `--nul` 选择 `split_nul` 或 `split_lines`（两者共用同一个严格 UTF-8 读取与错误信息）。降序只在 CLI 层实现：`sort --reverse` 先做稳定升序再用 `@lib.equal` 切成极大等价类连续段、从后往前按段输出；`unique --reverse` 是对 `@lib.sort_unique` 结果倒序；`check --reverse` 检查相邻 `compare >= 0`。
 
-**锁**：`cmd/natsort/cli_wbtest.mbt` 34 个测试（help / compare / sort / unique / check / key / `--item` 可重复、值含逗号 / 换行 / 空串、`--item=--x`、与 `--items` / `--file` 互斥、缺值、其它选项重复仍报错、各命令支持 / `--reverse` 的 sort 稳定性、unique 代表元素、check 退出码、与 `--decimal` / `--path` / `--ignore-case` / `--leading-zeros` 组合、`compare` / `key` 拒绝与带值 / 重复错误 / 全部用法错误分支 / 文件读取 / BOM / 非法 UTF-8 / 缺文件 / split 辅助）。
+**锁**：`cmd/natsort/cli_wbtest.mbt` 42 个测试（help / compare / sort / unique / check / key / `--item` 可重复、值含逗号 / 换行 / 空串、`--item=--x`、与 `--items` / `--file` 互斥、缺值、其它选项重复仍报错、各命令支持 / `--reverse` 的 sort 稳定性、unique 代表元素、check 退出码、与 `--decimal` / `--path` / `--ignore-case` / `--leading-zeros` 组合、`compare` / `key` 拒绝与带值 / 重复错误 / 全部用法错误分支 / 文件读取 / BOM / 非法 UTF-8 / 缺文件 / split 辅助 / `--nul` 的 `split_nul` 纯函数、各命令 `--file ... --nul`、空文件 / 单个 NUL / 末尾 NUL / 内部空字段 / BOM 不剥离 / 缺文件与非法 UTF-8 退出 1 / `--nul` 与 `--items` / `--item` / 无输入来源退出 2 / `--nul=true` 与重复 `--nul` 退出 2 / 不加 `--nul` 时含 NUL 文件仍按行切分）。
 
 ### I-15 `sort_by` 按键稳定排序：键只调用 / 编译一次，选项语义与 `sort` 相同
 
@@ -162,4 +162,4 @@
 
 ## 三后端一致
 
-`wasm` / `wasm-gc` / `js` 三个后端运行同一组 **90** 个测试，全部通过（`moon test --release [--target …]`）。实现不使用宿主浮点、时钟、随机数（测试的伪随机是确定性 LCG）或平台 API（`cmd/natsort` 的 `--file` 走 `moonbitlang/x/fs`，三个后端都有实现）。
+`wasm` / `wasm-gc` / `js` 三个后端运行同一组 **98** 个测试，全部通过（`moon test --release [--target …]`）。实现不使用宿主浮点、时钟、随机数（测试的伪随机是确定性 LCG）或平台 API（`cmd/natsort` 的 `--file` 走 `moonbitlang/x/fs`，三个后端都有实现）。
