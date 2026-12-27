@@ -2,6 +2,7 @@
 
 **自然排序（natural sort / human-friendly ordering）：`file2` 排在 `file10` 前面，`v1.9` 排在 `v1.10` 前面。**
 
+[![CI](https://github.com/LIQWQ0318/natsort/actions/workflows/ci.yml/badge.svg)](https://github.com/LIQWQ0318/natsort/actions/workflows/ci.yml)
 [![MoonBit](https://img.shields.io/badge/MoonBit-1.0.0--rc1*-blueviolet)](https://www.moonbitlang.com/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
