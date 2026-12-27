@@ -148,8 +148,18 @@
 
 **锁**：`cmd/natsort/cli_wbtest.mbt` 23 个测试（help / compare / sort / unique / check / key / 全部用法错误分支 / 文件读取 / BOM / 非法 UTF-8 / 缺文件 / split 辅助）。
 
+### I-15 `sort_by` 按键稳定排序：键只调用 / 编译一次，选项语义与 `sort` 相同
+
+**陈述**：对任意元素数组 `items`、键函数 `key` 与选项 `o`：`sort_by(items, key, o)` 不修改 `items`、返回新数组；键序列按 `compare(key(a), key(b), o)` 非递减；键等价的元素保持输入顺序；`key` 对每个输入元素恰好调用一次（按输入顺序）；恒等键的 `sort_by` 与 `sort` 逐项相等；空数组与单元素是平凡情形。
+
+**为什么需要**：真实调用方通常持有记录（文件条目、表格行），需要按字符串字段排序且保持稳定；若每次比较都调用 `key` 或重新切词，既慢又可能放大键函数的副作用。
+
+**证明**：`sort_by` 先对每个元素调用一次 `key` 并构造一次 `NaturalKey`，打包成 `SortEntry[T]`，再走与 `sort` 相同的 `stable_sort_entries`（`c <= 0` 取左半），最后把原元素取出写入新数组；`sort` 就是恒等键的 `sort_by`。
+
+**锁**：`sort_by: stability under equal keys`；`sort_by: key is called exactly once per element`；`sort_by: result does not alias or mutate the input`；`sort_by: matches sort across the option matrix`（20 轮 × 20 个随机串 × 12 组选项）；选项分支 `sort_by: ignore_case option` / `decimal option` / `path option` / `leading_zeros option` / `all options combined`。
+
 ---
 
 ## 三后端一致
 
-`wasm` / `wasm-gc` / `js` 三个后端运行同一组 **68** 个测试，全部通过（`moon test --release [--target …]`）。实现不使用宿主浮点、时钟、随机数（测试的伪随机是确定性 LCG）或平台 API（`cmd/natsort` 的 `--file` 走 `moonbitlang/x/fs`，三个后端都有实现）。
+`wasm` / `wasm-gc` / `js` 三个后端运行同一组 **79** 个测试，全部通过（`moon test --release [--target …]`）。实现不使用宿主浮点、时钟、随机数（测试的伪随机是确定性 LCG）或平台 API（`cmd/natsort` 的 `--file` 走 `moonbitlang/x/fs`，三个后端都有实现）。

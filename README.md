@@ -33,6 +33,7 @@
 | 大小写 | 默认敏感；`ignore_case` 按 ASCII 折叠，折叠后相等时用原始大小写打破平局（`A1` 在 `a1` 前，与输入顺序无关） |
 | 路径模式 `--path` | 按 `/` 和 `\` 拆成路径段逐段比较，空段忽略（`a//b/` 与 `a/b` 等价） |
 | 稳定排序 | 手写自底向上归并排序，比较为 0 的元素保持输入顺序 |
+| 按记录键稳定排序 | `sort_by(items, key)` 对任意记录按字符串键稳定排序：键只调用一次、只编译一次，返回新数组不修改输入，选项与 `sort` 相同 |
 | 去重 / 检查 | `sort_unique`（每组等价只留最先出现者）；`is_sorted` |
 | 预编译比较键 | `NaturalKey` 一次切词、反复比较 |
 | CLI | `compare` / `sort` / `unique` / `check` / `key` / `help` |
@@ -136,17 +137,17 @@ $ moon run cmd/natsort -- key --items "img12.png,v1.10" --decimal
   `selfcheck` 用种子 20261227 随机生成 2000 对比较、200 组排序、400 组传递性三元组，两条路径必须一致。
 - **黄金向量** [`src/golden_test.mbt`](src/golden_test.mbt)（由 `scripts/gen_golden.py` 生成，勿手改）：**234 条断言** = 词法 62（整数 32 + 小数 30）+ 比较 135（默认 65 + 选项 70）+ 排序 30 + 去重 7。每条期望值由 oracle 路径 A 给出，生成时用路径 B 复核。
 - **确定性随机差分** [`src/fuzz_test.mbt`](src/fuzz_test.mbt)（由 `scripts/gen_fuzz.py` 生成，种子 20261227）：**260 条断言** = 词法 40 + 比较 160 + 排序 40 + 去重 20，覆盖随机选项组合（大小写 / 小数 / 路径 / 三种前导零）。
-- **手写测试**：词法 5、比较 11、排序 7、属性测试 7（全序公理：反身、反对称、传递；归并排序与稳定插入排序一致；排列、幂等、稳定性、去重等价类；词法无损与交替）、CLI 23。
+- **手写测试**：词法 5、比较 11、排序 7、`sort_by` 11（基本顺序、稳定性、各选项透传与组合、空 / 单元素、`key` 每元素只调用一次、不修改输入、与 `sort` 跨选项矩阵一致）、属性测试 7（全序公理：反身、反对称、传递；归并排序与稳定插入排序一致；排列、幂等、稳定性、去重等价类；词法无损与交替）、CLI 23。
 
-合计 **68 个测试**，`wasm` / `wasm-gc` / `js` 三个后端全部通过：
+合计 **79 个测试**，`wasm` / `wasm-gc` / `js` 三个后端全部通过：
 
 ```text
 $ moon test --release
-Total tests: 68, passed: 68, failed: 0
+Total tests: 79, passed: 79, failed: 0
 $ moon test --release --target wasm-gc
-Total tests: 68, passed: 68, failed: 0
+Total tests: 79, passed: 79, failed: 0
 $ moon test --release --target js
-Total tests: 68, passed: 68, failed: 0
+Total tests: 79, passed: 79, failed: 0
 ```
 
 ## 目录
@@ -156,8 +157,8 @@ src/                 库（只依赖 core，moon.pkg 无 import）
   options.mbt        Options / LeadingZeros
   token.mbt          Token、tokenize、path_components
   compare.mbt        NaturalKey、compare、natural_compare、equal
-  sort.mbt           sort / sort_in_place / sort_unique / is_sorted
-  *_test.mbt         手写测试（token / compare / sort / property）
+  sort.mbt           sort / sort_by / sort_in_place / sort_unique / is_sorted
+  *_test.mbt         手写测试（token / compare / sort / sort_by / property）
   golden_test.mbt    scripts/gen_golden.py 生成的黄金向量
   fuzz_test.mbt      scripts/gen_fuzz.py 生成的差分用例
 cmd/natsort/         CLI（executable）

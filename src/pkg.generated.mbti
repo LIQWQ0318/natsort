@@ -18,6 +18,8 @@ pub fn path_components(String) -> Array[String]
 
 pub fn sort(Array[String], options? : Options) -> Array[String]
 
+pub fn[T] sort_by(Array[T], (T) -> String, options? : Options) -> Array[T]
+
 pub fn sort_in_place(Array[String], options? : Options) -> Unit
 
 pub fn sort_unique(Array[String], options? : Options) -> Array[String]

@@ -106,7 +106,7 @@ pub fn NaturalKey::source(self : NaturalKey) -> String
 pub fn NaturalKey::options(self : NaturalKey) -> Options
 ```
 
-把字符串按选项**预编译**成比较键：一次切词、多次比较（`sort` 内部就是这么做的）。`compare` 返回 `-1` / `0` / `1`，与 `compare(source(), other.source(), options)` 一致。两端应使用同一组选项构造；`compare` 使用 `self` 的选项（`ignore_case` / `leading_zeros`）。
+把字符串按选项**预编译**成比较键：一次切词、多次比较（`sort` / `sort_by` 内部就是这么做的）。`compare` 返回 `-1` / `0` / `1`，与 `compare(source(), other.source(), options)` 一致。两端应使用同一组选项构造；`compare` 使用 `self` 的选项（`ignore_case` / `leading_zeros`）。
 
 ## 函数
 
@@ -119,6 +119,7 @@ pub fn natural_compare(a : String, b : String) -> Int
 pub fn equal(a : String, b : String, options? : Options = Options::default()) -> Bool
 
 pub fn sort(items : Array[String], options? : Options = Options::default()) -> Array[String]
+pub fn[T] sort_by(items : Array[T], key : (T) -> String, options? : Options = Options::default()) -> Array[T]
 pub fn sort_in_place(items : Array[String], options? : Options = Options::default()) -> Unit
 pub fn sort_unique(items : Array[String], options? : Options = Options::default()) -> Array[String]
 pub fn is_sorted(items : Array[String], options? : Options = Options::default()) -> Bool
@@ -130,6 +131,7 @@ pub fn is_sorted(items : Array[String], options? : Options = Options::default())
 - `natural_compare(a, b)`：等价于 `compare(a, b)`（默认选项）。
 - `equal(a, b, options?)`：`compare(a, b, options) == 0`。
 - `sort(items, options?)`：返回**新数组**，稳定（比较为 0 的元素保持输入顺序），不修改 `items`。
+- `sort_by(items, key, options?)`：按字符串键 `key(x)` 稳定排序任意类型的元素（记录、文件条目、表格行等），返回**新数组**，不修改 `items`；键比较为 0 的元素保持输入顺序。每个元素只调用一次 `key`，其 `NaturalKey` 只编译一次（比较时不再切词）；选项语义与 `sort` 完全相同（`ignore_case` / `decimal` / `path` / `leading_zeros`）。空数组与单元素是平凡情形。`sort(items, options)` 等价于恒等键的 `sort_by`，两者共用同一个归并实现。
 - `sort_in_place(items, options?)`：原地稳定排序，结果与 `sort(items, options)` 一致。
 - `sort_unique(items, options?)`：稳定排序后按相邻比较去重（每组等价只保留排序后最先出现的一个；因排序稳定，即输入中先出现者）。
 - `is_sorted(items, options?)`：是否非递减（空数组与单元素为 `true`）。
