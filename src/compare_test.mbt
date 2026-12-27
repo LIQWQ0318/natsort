@@ -148,6 +148,10 @@ test "compare: decimals are exact, not floating point" {
 ///|
 test "compare: ASCII case folding" {
   let ic = mkopts(true, false, false, LongFirst)
+  // 整串两遍比较：先比整个折叠后的 token 序列（(folded_key, raw_key) 字典序）
+  assert_eq(compare("A2", "a1", options=ic), 1) // 折叠后 a2 > a1，数字先定胜负
+  assert_eq(compare("a1", "A2", options=ic), -1)
+  assert_eq(compare("A1", "a1", options=ic), -1) // 折叠后全等，原始大小写打破平局
   // 折叠后相等 → 按原始大小写：'A' 65 < 'a' 97
   assert_eq(compare("A1", "a1", options=ic), -1)
   assert_eq(compare("a1", "A1", options=ic), 1)

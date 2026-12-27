@@ -24,18 +24,28 @@
 
 | 左 vs 右 | 规则 |
 |---|---|
-| `Text` vs `Text` | 按 Unicode 码点逐位；前缀短者在前。`ignore_case` 时先做 ASCII 折叠（`A`–`Z` → `a`–`z`）比较，折叠后仍相等再用原始大小写比较（`A1` < `a1`）。非 ASCII 字母不折叠。 |
+| `Text` vs `Text` | 按 Unicode 码点逐位；前缀短者在前。 |
 | `Number` vs `Number` | 按精确无符号整数值（去前导零，比有效位数再逐位）；相等时按 `LeadingZeros` 比原始数字位数。 |
 | `Decimal` vs `Decimal`、`Number` vs `Decimal` | 按精确十进制值：先比整数部分，再比小数部分（短侧补零）；相等时按 `LeadingZeros` 比原始字面量长度（`Decimal` 含小数点，`1.50` 长度 4）。 |
 | `Text` vs 数字/小数 | 只可能出现在 token 0（段类型交替）。比较文本首字符码点与数字首位字符码点：`'-'`(45) < `'0'`(48) … `'9'`(57) < `'a'`(97)。所以 `"-1"` < `"1"` < `"a1"`。 |
+
+`ignore_case`（整串两遍比较）：开启时比较键等价于 `(folded_key, raw_key)` 的字典序——先把两个字符串的每个 `Text` token 做 ASCII 折叠（仅 `A`–`Z` → `a`–`z`，非 ASCII 字母不折叠），按上表规则比较**整个折叠后的 token 序列**；只有整个折叠序列相等时，才用未折叠的原始 token 序列再比一遍（路径模式下对整个段列表做同样的两遍比较）。例：`A2` > `a1`（折叠后 `a2 > a1`，数字先定胜负）；`A1` < `a1`（折叠后全等，原始大小写打破平局）。
 
 `compare` 的返回值恒为 `-1` / `0` / `1`（左在前 / 等价 / 左在后），满足全序前序公理（`INVARIANTS.md` I-1）。
 
 `LeadingZeros`（数值相等时按原始字面量位数打破平局）：
 
-- `LongFirst`（默认）：位数更多的在前。`001` < `01` < `1`；`1.50` < `1.5`（数值相等，字面量更长）；`1.0` < `1`。
-- `ShortFirst`：位数更少的在前。`1` < `01` < `001`；`1.5` < `1.50`。
-- `Equal`：数值相等即等价（`compare == 0`，稳定排序保持输入顺序）。`001` ≡ `1`；`1.5` ≡ `1.50`；`1` ≡ `1.0`。
+- `LongFirst`（默认）：位数更多的在前。`001` < `01` < `1`。
+- `ShortFirst`：位数更少的在前。`1` < `01` < `001`。
+- `Equal`：数值相等即等价（`compare == 0`，稳定排序保持输入顺序）。`001` ≡ `1`。
+
+（`decimal = true` 的小数模式下）数值相等的 `Decimal` / 整数字面量同样按原始字面量长度（含 `.`）打破平局：
+
+- `LongFirst`：`1.50` < `1.5`（字面量更长）；`1.0` < `1`。
+- `ShortFirst`：`1.5` < `1.50`。
+- `Equal`：`1.5` ≡ `1.50`；`1` ≡ `1.0`。
+
+默认选项（`decimal = false`）下 `.` 是普通文本：`1.50` 切成 `Number("1") Text(".") Number("50")`，`1.5` 切成 `Number("1") Text(".") Number("5")`，所以 `1.5` < `1.50`（`compare("1.50", "1.5") == 1`）；`1` 是 `1.0` 的 token 前缀，所以 `1` < `1.0`（`compare("1", "1.0") == -1`，与 `LeadingZeros` 无关）。
 
 路径模式（`Options.path = true`）：
 
@@ -47,7 +57,7 @@
 
 | 字段 | 默认 | 说明 |
 |---|---|---|
-| `ignore_case : Bool` | `false` | `true` 时文本段做 ASCII 大小写折叠；折叠后相等再按原始大小写。 |
+| `ignore_case : Bool` | `false` | `true` 时整串两遍比较：先比较整体 ASCII 折叠后的 token 序列，整体相等时再按原始大小写比较（`(folded_key, raw_key)` 字典序；`A2 > a1`、`A1 < a1`）。 |
 | `decimal : Bool` | `false` | `true` 时启用 `Decimal` 段（精确小数），否则 `.` 只是文本。 |
 | `path : Bool` | `false` | `true` 时按路径段比较（见上）。 |
 | `leading_zeros : LeadingZeros` | `LongFirst` | 数值相等时按字面量位数打破平局。 |
@@ -165,7 +175,8 @@ natsort help | --help | -h
 - 未知选项、重复选项、位置参数（含 `--`）、缺失值、空 `--file` 路径、非法 `--leading-zeros` 值 → 用法错误（退出码 2）。
 - 无法读取 `--file` 或文件不是合法 UTF-8 → 数据错误（退出码 1）。
 - `compare` 要求恰好 2 项，否则用法错误（退出码 2）。
-- 错误走 stderr（用法错误首行 `natsort: …` 并附 `run 'natsort help' for usage`；数据错误首行 `error: …`）。
+- 没有任何参数调用 `natsort`：把完整用法文本打印到 stderr 并退出 2。这属于用法错误，但首行是用法标题 `natsort — natural (human-friendly) string ordering`，没有 `natsort: …` 前缀，也没有 `run 'natsort help' for usage` 行。
+- 错误走 stderr（用法错误首行 `natsort: …` 并附 `run 'natsort help' for usage`；数据错误首行 `error: …`；无参数调用除外，见上一条）。
 
 **输出与退出码**
 
