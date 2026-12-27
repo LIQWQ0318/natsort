@@ -1,0 +1,177 @@
+# API — natsort
+
+包名 `LIQWQ0318/natsort/src`。接口与 `src/pkg.generated.mbti` 一致。CLI 在 `cmd/natsort`（`LIQWQ0318/natsort/cmd/natsort`）。
+
+## 语义
+
+### 词法单元 `Token`
+
+`tokenize(s, decimal?)` 把字符串切成严格交替的文本段与数字段：
+
+| 变体 | 含义 | 例子 |
+|---|---|---|
+| `Text(String)` | 一段非 ASCII 数字的字符（原样） | `"img"`、`".png"`、`"-"` |
+| `Number(String)` | 一段连续的 ASCII `0`–`9`（原始字面量，保留前导零） | `"007"`、`"12"` |
+| `Decimal(String, String)` | 仅 `decimal = true`：`数字 '.' 数字` 合并（整数部分, 小数部分，原始字面量） | `"1.10"` → `Decimal("1", "10")` |
+
+- 只有 ASCII `0`–`9` 是数字；阿拉伯-印度数字 `١٢`、全角 `１２`、上标 `²³` 都按文本处理。
+- 小数模式：数字段紧跟 `.` 且 `.` 后还有至少一个 ASCII 数字才合并。`1.` → `Number("1") + Text(".")`；`.5` → `Text(".") + Number("5")`；`1..2` → `Number("1") + Text("..") + Number("2")`；`1.2.3` → `Decimal("1","2") + Text(".") + Number("3")`。没有指数，没有正负号（`-`、`+` 是文本）。
+- 无损：把每个 token 的原始文本拼回去（`Decimal` 用 `整数 + "." + 小数`）恰好等于输入。
+
+### 比较规则
+
+两个字符串各自切成 token 序列后逐段比较（字典序；一方先结束则短的在前）：
+
+| 左 vs 右 | 规则 |
+|---|---|
+| `Text` vs `Text` | 按 Unicode 码点逐位；前缀短者在前。`ignore_case` 时先做 ASCII 折叠（`A`–`Z` → `a`–`z`）比较，折叠后仍相等再用原始大小写比较（`A1` < `a1`）。非 ASCII 字母不折叠。 |
+| `Number` vs `Number` | 按精确无符号整数值（去前导零，比有效位数再逐位）；相等时按 `LeadingZeros` 比原始数字位数。 |
+| `Decimal` vs `Decimal`、`Number` vs `Decimal` | 按精确十进制值：先比整数部分，再比小数部分（短侧补零）；相等时按 `LeadingZeros` 比原始字面量长度（`Decimal` 含小数点，`1.50` 长度 4）。 |
+| `Text` vs 数字/小数 | 只可能出现在 token 0（段类型交替）。比较文本首字符码点与数字首位字符码点：`'-'`(45) < `'0'`(48) … `'9'`(57) < `'a'`(97)。所以 `"-1"` < `"1"` < `"a1"`。 |
+
+`compare` 的返回值恒为 `-1` / `0` / `1`（左在前 / 等价 / 左在后），满足全序前序公理（`INVARIANTS.md` I-1）。
+
+`LeadingZeros`（数值相等时按原始字面量位数打破平局）：
+
+- `LongFirst`（默认）：位数更多的在前。`001` < `01` < `1`；`1.50` < `1.5`（数值相等，字面量更长）；`1.0` < `1`。
+- `ShortFirst`：位数更少的在前。`1` < `01` < `001`；`1.5` < `1.50`。
+- `Equal`：数值相等即等价（`compare == 0`，稳定排序保持输入顺序）。`001` ≡ `1`；`1.5` ≡ `1.50`；`1` ≡ `1.0`。
+
+路径模式（`Options.path = true`）：
+
+- `path_components(s)` 按 `/` 和 `\` 拆分，**丢弃空段**（首尾分隔符、重复分隔符都不产生段）。`"a//b/"` → `["a", "b"]`；`"/"`、`""` → `[]`。
+- 逐段按上面的规则比较；段列表前缀短者在前。`a/b` < `a/b/c`；`a/b` ≡ `a//b/` ≡ `/a/b`；`""` ≡ `"/"`。
+- 例：`a/b` < `a-b`（路径模式第一段 `a` < `a-b`），而默认模式下 `"a/b"` > `"a-b"`（`'/'` 47 > `'-'` 45）。
+
+### 选项 `Options`
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `ignore_case : Bool` | `false` | `true` 时文本段做 ASCII 大小写折叠；折叠后相等再按原始大小写。 |
+| `decimal : Bool` | `false` | `true` 时启用 `Decimal` 段（精确小数），否则 `.` 只是文本。 |
+| `path : Bool` | `false` | `true` 时按路径段比较（见上）。 |
+| `leading_zeros : LeadingZeros` | `LongFirst` | 数值相等时按字面量位数打破平局。 |
+
+`Options::default()` 返回 `{ ignore_case: false, decimal: false, path: false, leading_zeros: LongFirst }`。`Options` 是 `pub(all)`，可用结构体更新：`{ ..Options::default(), ignore_case: true }`。
+
+## 类型
+
+### `LeadingZeros`
+
+```moonbit
+#derive(Eq, Debug)
+pub(all) enum LeadingZeros {
+  LongFirst
+  ShortFirst
+  Equal
+}
+```
+
+### `Options`
+
+```moonbit
+#derive(Eq, Debug)
+pub(all) struct Options {
+  ignore_case : Bool
+  decimal : Bool
+  path : Bool
+  leading_zeros : LeadingZeros
+}
+
+pub fn Options::default() -> Options
+```
+
+### `Token`
+
+```moonbit
+#derive(Eq, Debug)
+pub(all) enum Token {
+  Text(String)
+  Number(String)
+  Decimal(String, String)
+}
+
+pub fn Token::to_string(Self) -> String   // Show 输出：Text("a") / Number("10") / Decimal("1", "50")
+pub impl Show for Token
+```
+
+### `NaturalKey`
+
+```moonbit
+pub struct NaturalKey { /* private */ }
+
+pub fn NaturalKey::new(s : String, options? : Options = Options::default()) -> NaturalKey
+pub fn NaturalKey::compare(self : NaturalKey, other : NaturalKey) -> Int
+pub fn NaturalKey::source(self : NaturalKey) -> String
+pub fn NaturalKey::options(self : NaturalKey) -> Options
+```
+
+把字符串按选项**预编译**成比较键：一次切词、多次比较（`sort` 内部就是这么做的）。`compare` 返回 `-1` / `0` / `1`，与 `compare(source(), other.source(), options)` 一致。两端应使用同一组选项构造；`compare` 使用 `self` 的选项（`ignore_case` / `leading_zeros`）。
+
+## 函数
+
+```moonbit
+pub fn tokenize(s : String, decimal? : Bool = false) -> Array[Token]
+pub fn path_components(s : String) -> Array[String]
+
+pub fn compare(a : String, b : String, options? : Options = Options::default()) -> Int
+pub fn natural_compare(a : String, b : String) -> Int
+pub fn equal(a : String, b : String, options? : Options = Options::default()) -> Bool
+
+pub fn sort(items : Array[String], options? : Options = Options::default()) -> Array[String]
+pub fn sort_in_place(items : Array[String], options? : Options = Options::default()) -> Unit
+pub fn sort_unique(items : Array[String], options? : Options = Options::default()) -> Array[String]
+pub fn is_sorted(items : Array[String], options? : Options = Options::default()) -> Bool
+```
+
+- `tokenize(s, decimal?)`：见「词法单元」。
+- `path_components(s)`：按 `/` `\` 拆路径，丢弃空段，不修改输入。
+- `compare(a, b, options?)`：自然比较，返回 `-1` / `0` / `1`。
+- `natural_compare(a, b)`：等价于 `compare(a, b)`（默认选项）。
+- `equal(a, b, options?)`：`compare(a, b, options) == 0`。
+- `sort(items, options?)`：返回**新数组**，稳定（比较为 0 的元素保持输入顺序），不修改 `items`。
+- `sort_in_place(items, options?)`：原地稳定排序，结果与 `sort(items, options)` 一致。
+- `sort_unique(items, options?)`：稳定排序后按相邻比较去重（每组等价只保留排序后最先出现的一个；因排序稳定，即输入中先出现者）。
+- `is_sorted(items, options?)`：是否非递减（空数组与单元素为 `true`）。
+
+## CLI — `cmd/natsort`
+
+```text
+natsort compare --items <a,b> | --file <path> [options]     print -1, 0 or 1
+natsort sort    --items <a,b,c> | --file <path> [options]   print items in natural order, one per line
+natsort unique  --items <a,b,c> | --file <path> [options]   print sorted items with equivalent duplicates removed
+natsort check   --items <a,b,c> | --file <path> [options]   print 'sorted' or 'not sorted'; exit 1 when not sorted
+natsort key     --items <a,b,c> | --file <path> [--decimal] print the token breakdown of each item
+natsort help | --help | -h
+```
+
+**输入**（`--items` 与 `--file` 恰选其一）
+
+- `--items <a,b,c>`：按 `,` 切分，保留空 token（`--items ""` 是 1 个空字符串项，`--items "b,a,"` 是 `["b","a",""]`）。项内含逗号时用 `--file`。
+- `--file <path>`：UTF-8 文本，每行一项：`\n` 分行，每行去掉一个行尾 `\r`（LF / CRLF 都接受）；末尾换行不产生额外空项；中间空行是合法的空字符串项；空文件是 0 项；开头的一个 UTF-8 BOM（U+FEFF）被忽略。严格 UTF-8 解码：非法字节是数据错误，不做 lossy 替换。
+
+**选项**（`compare` / `sort` / `unique` / `check` 接受全部；`key` 只接受 `--decimal`）
+
+- `--ignore-case`：`Options.ignore_case = true`。
+- `--decimal`：`Options.decimal = true`。
+- `--path`：`Options.path = true`。
+- `--leading-zeros long-first | short-first | equal`：`Options.leading_zeros`，默认 `long-first`。
+
+**语法与错误**
+
+- `--key value` 与 `--key=value` 等价；布尔开关（`--ignore-case` / `--decimal` / `--path`）不带值（`--ignore-case=true` 是用法错误）。
+- 未知选项、重复选项、位置参数（含 `--`）、缺失值、空 `--file` 路径、非法 `--leading-zeros` 值 → 用法错误（退出码 2）。
+- 无法读取 `--file` 或文件不是合法 UTF-8 → 数据错误（退出码 1）。
+- `compare` 要求恰好 2 项，否则用法错误（退出码 2）。
+- 错误走 stderr（用法错误首行 `natsort: …` 并附 `run 'natsort help' for usage`；数据错误首行 `error: …`）。
+
+**输出与退出码**
+
+| 命令 | stdout | 退出码 |
+|---|---|---|
+| `compare` | `-1` / `0` / `1` | 0 |
+| `sort` / `unique` | 每行一项 | 0 |
+| `check` | `sorted` 或 `not sorted` | 0 已排序 / 1 未排序 |
+| `key` | 每项一行 `#<i>: Text("img") Number("12") Text(".png")`；无 token 的项打印 `#<i>: (empty)` | 0 |
+| `help` | 用法文本（逐行） | 0 |
+| 任意 | — | 1 数据错误 / 2 用法错误 |

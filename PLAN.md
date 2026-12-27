@@ -1,0 +1,101 @@
+# natsort — 实现规格（v1）
+
+> 本文件是实现与测试的**契约**。实现必须逐条满足，测试必须逐条锁定。
+
+## 0. 范围与命名
+
+```text
+src/
+  options.mbt    Options、LeadingZeros
+  token.mbt      Token、tokenize、path_components
+  compare.mbt    NaturalKey、compare、natural_compare、equal
+  sort.mbt       sort、sort_in_place、sort_unique、is_sorted
+cmd/natsort/     CLI：compare / sort / unique / check / key / help
+scripts/
+  oracle.py      独立 Python 参考实现（两条独立算法 + selfcheck）
+  gen_golden.py  黄金向量生成器 → src/golden_test.mbt
+  gen_fuzz.py    确定性随机差分生成器 → src/fuzz_test.mbt
+  crosscheck_external.py  与 Python natsort 8.4.0 / GNU sort -V 的可选对照
+```
+
+**范围内**：ASCII 数字段的自然排序（任意长度精确整数）；可选精确十进制段；三种前导零 / 字面量位数规则；ASCII 大小写不敏感 + 原始大小写 tie-break；`/` `\` 路径逐段比较；稳定排序、去重、有序检查；独立 oracle 交叉验证；CLI。
+
+**不在范围内**：locale 排序（UCA / DUCET）；非 ASCII 数字（阿拉伯-印度、全角、上标都按文本）；负数 / 正号 / 指数 / 千分位；文件名后缀特例（GNU filevercmp 的 `.` `~` 规则）；排序方向（`--reverse`）；stdin 管道（三个后端没有可用的同步 stdin，统一用 `--items` / `--file`）。
+
+## 1. 硬约束
+
+1. **确定性 / 跨后端一致**：输出只依赖输入与选项，不依赖宿主平台、时钟、随机数、locale。`wasm` / `wasm-gc` / `js` 三后端结果一致。
+2. **精确**：数字不经过 `Int` / `UInt64` / `Double`，任意长度不溢出不舍入（整数按十进制字符串逐位，小数按字符串补零逐位）。
+3. **只认 ASCII 数字**：`0`–`9`；其它 Unicode 数字按文本。
+4. **只依赖 core**：`src` 不 import 任何包（`src/moon.pkg` 无 import）；CLI 另外使用 `moonbitlang/x` 的 `fs` / `encoding` / `sys` 与 `core/env`。
+5. **拒绝静默修正**：CLI 对未知 / 重复 / 位置参数、缺值、非法枚举值、`compare` 项数不对一律用法错误（2）；无法读文件 / 非法 UTF-8 是数据错误（1）；非法 UTF-8 不做 lossy 替换。
+6. **显式契约 + 独立对拍**：比较规则完全定义在本文件；期望值由 `scripts/oracle.py` 生成且经其第二条实现复核。
+
+## 2. 词法
+
+```text
+number  ::= [0-9]+
+decimal ::= number '.' number                （仅 decimal = true）
+token   ::= text | number | decimal           （text = 一段不含 ASCII 数字的字符）
+```
+
+- token 严格交替：文本 / 数字（小数算数字）。
+- 小数只在「数字段后紧跟 `.` 且 `.` 后还有数字」时合并；`1.` `.5` `1..2` `1.2.3` 的分割见 `API.md`。
+- 无损：token 原始文本拼接等于输入。
+
+## 3. 选项
+
+`Options { ignore_case, decimal, path, leading_zeros }`，默认 `false, false, false, LongFirst`。
+`LeadingZeros`：`LongFirst`（字面量位数多的在前，默认）/ `ShortFirst`（少在前）/ `Equal`（数值相等即等价）。
+
+## 4. 比较规则
+
+1. token 序列字典序；前缀短者在前。
+2. `Text` vs `Text`：按 Unicode 码点；`ignore_case` 先 ASCII 折叠（A–Z→a–z），折叠后相等再按原始字符比较。
+3. `Number` vs `Number`：按精确整数值（去前导零 → 比有效位数 → 逐位）；数值相等时按 `LeadingZeros` 比较原始位数。
+4. `Decimal` vs `Decimal`、`Number` vs `Decimal`：整数部分按精确整数值；小数部分补 `'0'` 到等长逐位；数值相等时按 `LeadingZeros` 比较原始字面量长度（`Decimal` 含 `.`）。
+5. `Text` vs 数字：只在 token 0 出现；比较文本首字符码点（折叠后）与数字首位字符码点。
+6. 路径模式：先用 `path_components` 按 `/` `\` 拆段并丢弃空段，再对段列表逐段按 1–5 比较；少于两段的先结束。空路径与只有分隔符的路径都是 0 段、互相等价。
+
+`compare(a, b, options?) -> -1 | 0 | 1`；`equal := compare == 0`；`NaturalKey::compare` 与 `compare` 等价。
+数学性质：自反、反对称、传递（全序前序）—— 见 `INVARIANTS.md` I-1。
+
+## 5. 排序
+
+- `sort(items, options?)`：稳定排序（相等键保持输入顺序），返回新数组，不修改输入。
+- `sort_in_place(items, options?)`：原地稳定排序，结果 == `sort`。
+- `sort_unique(items, options?)`：排序后相邻比较去重，保留每组最先出现者。
+- `is_sorted(items, options?)`：相邻 `compare <= 0`。
+- 实现：自底向上归并排序（`c <= 0` 取左半保证稳定），每个元素只编译一次 `NaturalKey`。
+
+## 6. CLI（`cmd/natsort`）
+
+| 子命令 | 输入 | 输出 | 退出码 |
+|---|---|---|---|
+| `compare` | 恰 2 项 | `-1` / `0` / `1` | 0 |
+| `sort` | ≥ 0 项 | 每行一项 | 0 |
+| `unique` | ≥ 0 项 | 每行一项 | 0 |
+| `check` | ≥ 0 项 | `sorted` / `not sorted` | 0 / 1 |
+| `key` | ≥ 0 项（`--items` / `--file` / `--decimal`） | 每项一行 `#i: <tokens>` | 0 |
+| `help` / `--help` / `-h` | 无参数 | 用法文本 | 0 |
+
+- 输入二选一：`--items <a,b,c>`（`,` 切分保留空 token）或 `--file <path>`（UTF-8；`\n` 分行、去行尾 `\r`、末尾换行不产生空项、中间空行是空字符串项、空文件 0 项、开头一个 UTF-8 BOM 忽略、严格 UTF-8）。
+- 选项：`--ignore-case`、`--decimal`、`--path`、`--leading-zeros long-first|short-first|equal`；`key` 只接受 `--decimal`。
+- 参数语法：`--key value` == `--key=value`；布尔开关不带值；`--` 与位置参数是用法错误；值以 `--` 开头时记「缺少值」。
+- 退出码：0 成功 / 1 数据错误（`check` 未排序也走 1）/ 2 用法错误。错误信息走 stderr，首行 `natsort: …`（用法错误附 `run 'natsort help' for usage`）或 `error: …`（数据错误）。
+- `main.mbt` 处理 js 后端的 `argv_prefix`（js 跳过 `node` 与脚本路径），其余逻辑全在 `cli.mbt` 的纯函数 `run_cli(argv, out, err)` 里，可用回调断言输出。
+
+## 7. 验收
+
+- `moon check`：0 error，0 warning。
+- `moon fmt --check`：通过。
+- `moon test --release`（wasm）、`--target wasm-gc`、`--target js`：**68 / 68**。
+- `moon build` 三个目标（wasm / wasm-gc / js）通过。
+- 黄金向量 234 条断言、随机差分 260 条断言（种子 20261227）、手写 + 属性 + CLI 测试全部通过。
+- `python scripts/oracle.py`：`oracle selfcheck OK: 2000 pairs, 200 sort lists, 400 transitivity triples (seed=20261227)`。
+- `python scripts/gen_golden.py src/golden_test.mbt` 与 `python scripts/gen_fuzz.py src/fuzz_test.mbt` 可重跑且输出确定。
+- 可选外部对照 `python scripts/crosscheck_external.py` 结果见 `docs/DIVERGENCES.md`。
+
+## 8. 与外部实现的差异
+
+见 `docs/DIVERGENCES.md`（与 Python natsort 8.4.0、GNU sort -V 的一致子集与已知差异）。

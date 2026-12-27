@@ -1,0 +1,11 @@
+import {
+  "LIQWQ0318/natsort/src" @lib,
+  "moonbitlang/x/sys",
+  "moonbitlang/x/fs",
+  "moonbitlang/x/encoding",
+  "moonbitlang/core/env",
+}
+
+pkgtype(kind: "executable")
+
+warnings = "-implicit_impl_as_method-unused_package-test_unqualified_package-deprecated"

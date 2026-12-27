@@ -1,0 +1,65 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "LIQWQ0318/natsort/src"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn compare(String, String, options? : Options) -> Int32
+
+pub fn equal(String, String, options? : Options) -> Bool
+
+pub fn is_sorted(Array[String], options? : Options) -> Bool
+
+pub fn natural_compare(String, String) -> Int32
+
+pub fn path_components(String) -> Array[String]
+
+pub fn sort(Array[String], options? : Options) -> Array[String]
+
+pub fn sort_in_place(Array[String], options? : Options) -> Unit
+
+pub fn sort_unique(Array[String], options? : Options) -> Array[String]
+
+pub fn tokenize(String, decimal? : Bool) -> Array[Token]
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum LeadingZeros {
+  LongFirst
+  ShortFirst
+  Equal
+}
+
+pub struct NaturalKey {
+  // private fields
+}
+pub fn NaturalKey::compare(Self, Self) -> Int32
+pub fn NaturalKey::new(String, options? : Options) -> Self
+pub fn NaturalKey::options(Self) -> Options
+pub fn NaturalKey::source(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Options {
+  ignore_case : Bool
+  decimal : Bool
+  path : Bool
+  leading_zeros : LeadingZeros
+}
+pub fn Options::default() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Token {
+  Text(String)
+  Number(String)
+  Decimal(String, String)
+}
+pub fn Token::to_string(Self) -> String
+pub impl Show for Token
+
+// Type aliases
+
+// Traits

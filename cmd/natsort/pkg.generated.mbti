@@ -1,0 +1,45 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "LIQWQ0318/natsort/cmd/natsort"
+
+// Values
+pub fn accepted_keys(String) -> Array[String]
+
+pub fn is_flag_key(String) -> Bool
+
+pub fn normalize_command(String) -> String
+
+pub fn parse_args(Array[String]) -> Args
+
+pub fn run_cli(Array[String], (String) -> Unit, (String) -> Unit) -> Int32
+
+pub fn split_items(String) -> Array[String]
+
+pub fn split_lines(String) -> Array[String]
+
+pub fn usage_lines() -> Array[String]
+
+pub fn usage_text() -> String
+
+// Errors
+
+// Types and methods
+pub struct Args {
+  map : Map[String, String]
+  valued : Map[String, Bool]
+  order : Array[String]
+  positional : Array[String]
+}
+
+pub enum CliError {
+  Usage(String)
+  Data(String)
+}
+
+pub struct Outcome {
+  lines : Array[String]
+  code : Int32
+}
+
+// Type aliases
+
+// Traits
