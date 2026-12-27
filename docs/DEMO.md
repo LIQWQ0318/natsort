@@ -117,8 +117,6 @@ $ echo $?
 
 ## 6. 用法错误与退出码
 
-## 5. 用法错误与退出码
-
 ```text
 $ moon run cmd/natsort -- compare --items only
 natsort: compare needs exactly 2 items (got 1)
