@@ -51,11 +51,12 @@ token   ::= text | number | decimal           （text = 一段不含 ASCII 数�
 ## 4. 比较规则
 
 1. token 序列字典序；前缀短者在前。
-2. `Text` vs `Text`：按 Unicode 码点；`ignore_case` 先 ASCII 折叠（A–Z→a–z），折叠后相等再按原始字符比较。
+2. `Text` vs `Text`：按 Unicode 码点；前缀短者在前。
 3. `Number` vs `Number`：按精确整数值（去前导零 → 比有效位数 → 逐位）；数值相等时按 `LeadingZeros` 比较原始位数。
 4. `Decimal` vs `Decimal`、`Number` vs `Decimal`：整数部分按精确整数值；小数部分补 `'0'` 到等长逐位；数值相等时按 `LeadingZeros` 比较原始字面量长度（`Decimal` 含 `.`）。
-5. `Text` vs 数字：只在 token 0 出现；比较文本首字符码点（折叠后）与数字首位字符码点。
-6. 路径模式：先用 `path_components` 按 `/` `\` 拆段并丢弃空段，再对段列表逐段按 1–5 比较；少于两段的先结束。空路径与只有分隔符的路径都是 0 段、互相等价。
+5. `Text` vs 数字：只在 token 0 出现；比较文本首字符码点与数字首位字符码点。
+6. `ignore_case`（整串两遍比较）：开启时比较键等价于 `(folded_key, raw_key)` 的字典序——先把两个字符串的每个 `Text` token 做 ASCII 折叠（仅 `A`–`Z`→`a`–`z`，非 ASCII 字母不折叠），按规则 1–5 比较**整个折叠后的 token 序列**；只有整个折叠序列相等时，才用未折叠的原始 token 序列按规则 1–5 再比一遍。例：`A2` > `a1`（折叠后 `a2 > a1`，数字先定胜负）；`A1` < `a1`（折叠后全等，原始大小写打破平局）。
+7. 路径模式：先用 `path_components` 按 `/` `\` 拆段并丢弃空段，再对段列表逐段按 1–6 比较；少于两段的先结束。空路径与只有分隔符的路径都是 0 段、互相等价。
 
 `compare(a, b, options?) -> -1 | 0 | 1`；`equal := compare == 0`；`NaturalKey::compare` 与 `compare` 等价。
 数学性质：自反、反对称、传递（全序前序）—— 见 `INVARIANTS.md` I-1。
@@ -84,6 +85,7 @@ token   ::= text | number | decimal           （text = 一段不含 ASCII 数�
 - 选项：`--ignore-case`、`--decimal`、`--path`、`--leading-zeros long-first|short-first|equal`；`key` 只接受 `--decimal`。
 - 参数语法：`--key value` == `--key=value`；布尔开关不带值；`--` 与位置参数是用法错误；值以 `--` 开头时记「缺少值」。
 - 退出码：0 成功 / 1 数据错误（`check` 未排序也走 1）/ 2 用法错误。错误信息走 stderr，首行 `natsort: …`（用法错误附 `run 'natsort help' for usage`）或 `error: …`（数据错误）。
+- 没有任何参数调用 `natsort` 是把完整用法文本打印到 stderr 并退出 2：属于用法错误，但首行是用法标题 `natsort — natural (human-friendly) string ordering`，没有 `natsort: …` 前缀，也没有 `run 'natsort help' for usage` 行。
 - `main.mbt` 处理 js 后端的 `argv_prefix`（js 跳过 `node` 与脚本路径），其余逻辑全在 `cli.mbt` 的纯函数 `run_cli(argv, out, err)` 里，可用回调断言输出。
 
 ## 7. 验收
